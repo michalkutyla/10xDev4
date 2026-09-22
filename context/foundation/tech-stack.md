@@ -5,7 +5,7 @@ project_name: doodle-fam
 hints:
   language_family: js
   team_size: solo
-  deployment_target: cloudflare-pages
+  deployment_target: cloudflare-workers
   ci_provider: github-actions
   ci_default_flow: auto-deploy-on-merge
   bootstrapper_confidence: first-class
@@ -28,7 +28,7 @@ Supabase + Cloudflare is the recommended default for `(web-app, js)`, clears all
 four agent-friendly gates, and ships auth, Postgres, and image storage out of the
 box — directly matching the PRD's guardrails around isolation and controlled
 retry cost. Bootstrapper confidence is first-class. Deployment defaults to
-Cloudflare Pages/Workers as the starter ships; the edge runtime's execution-time
+Cloudflare Workers (static assets, `wrangler deploy`) as the starter ships; the edge runtime's execution-time
 limits are a known constraint to watch given the synchronous retry loop, with
 Fly as a documented fallback if needed. CI runs on GitHub Actions with
 auto-deploy-on-merge, the standard shape for a solo project.
