@@ -41,7 +41,7 @@ Twórcy komiksowych „dzienników cwaniaczka” generują dziś obrazy w konsum
 
 | ID   | Issue | Change ID               | Outcome (user can …)                                                                                                           | Prerequisites | PRD refs                                              | Status   |
 | ---- | ----- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------- | ----------------------------------------------------- | -------- |
-| F-01 | #1    | per-user-data-isolation | (foundation) wzorzec własności danych i prywatnych obrazów + test izolacji między kontami                                      | —             | NFR (izolacja), Guardrails (izolacja), Access Control | in-progress |
+| F-01 | #1    | per-user-data-isolation | (foundation) wzorzec własności danych i prywatnych obrazów + test izolacji między kontami                                      | —             | NFR (izolacja), Guardrails (izolacja), Access Control | done |
 | F-02 | #2    | image-provider-spike    | (foundation) wybrany dostawca generacji z referencją i model-sędzia, potwierdzeni jednym wywołaniem z produkcyjnego środowiska | —             | FR-006, FR-007, Guardrails (koszt)                    | ready    |
 | S-01 | #3    | create-character        | użytkownik tworzy postać z imieniem i jednym obrazem referencyjnym i widzi listę swoich postaci                                | F-01          | FR-001, FR-002, FR-004                                | proposed |
 | S-02 | #5    | generate-scene-by-name  | użytkownik opisuje scenę po imieniu postaci i dostaje obraz wygenerowany z jej referencją                                      | S-01, F-02    | US-01, FR-006, NFR (postęp)                           | proposed |
@@ -83,7 +83,7 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Blockers:** —
 - **Unknowns:** —
 - **Risk:** Stoi pierwszy, bo izolacja to guardrail z PRD — dopisywana po fakcie łatwo zostawia dziurę; zakres to wzorzec + test, NIE kompletny model danych (tabele postaci/scen powstają w S-01/S-02).
-- **Status:** in-progress
+- **Status:** done
 
 ### F-02: Spike dostawcy generacji obrazu i modelu-sędziego
 
@@ -196,3 +196,5 @@ Foundations below assume these are present and do NOT re-scaffold them.
 ## Milestone History
 
 ## Done
+
+- **F-01: (foundation) istnieje minimalny wzorzec własności rekordów i prywatnych plików obrazów (każdy rekord/plik należy do jednego użytkownika i jest dostępny tylko dla niego) oraz automatyczny test weryfikujący, że drugie konto nie widzi danych pierwszego.** — Archived 2026-09-29 → `context/archive/2026-09-27-per-user-data-isolation/`. Lesson: —.
