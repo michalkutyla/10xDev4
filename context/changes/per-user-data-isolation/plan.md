@@ -234,26 +234,26 @@ Apply the migration to production Supabase. Human-run per the production-access 
 
 #### Automated
 
-- [x] 1.1 Migration applies cleanly on a fresh local DB: `npx supabase db reset`
-- [x] 1.2 Lint passes: `npm run lint`
+- [x] 1.1 Migration applies cleanly on a fresh local DB: `npx supabase db reset` — cff9137
+- [x] 1.2 Lint passes: `npm run lint` — cff9137
 
 #### Manual
 
-- [x] 1.3 Local Studio shows `isolation_probe` with RLS enabled and 4 policies, and a private `images` bucket with 4 policies on `storage.objects` (Studio: `http://localhost:54323`)
+- [x] 1.3 Local Studio shows `isolation_probe` with RLS enabled and 4 policies, and a private `images` bucket with 4 policies on `storage.objects` (Studio: `http://localhost:54323`) — cff9137
 
 ### Phase 2: Cross-account isolation test, CI and pattern docs
 
 #### Automated
 
-- [ ] 2.1 Isolation test passes against local Supabase: `npx supabase db reset && npm test`
-- [ ] 2.2 Lint passes: `npm run lint`
-- [ ] 2.3 Type check passes: `npx astro sync && npx astro check`
-- [ ] 2.4 Build passes: `npm run build`
-- [ ] 2.5 Existing auth smoke test still passes: `npm run smoke` (against `npm run preview`)
+- [x] 2.1 Isolation test passes against local Supabase: `npx supabase db reset && npm test`
+- [x] 2.2 Lint passes: `npm run lint`
+- [x] 2.3 Type check passes: `npx astro sync && npx astro check`
+- [x] 2.4 Build passes: `npm run build`
+- [x] 2.5 Existing auth smoke test still passes: `npm run smoke` (against `npm run preview`)
 
 #### Manual
 
-- [ ] 2.6 Temporarily break one policy locally, run `npm test`, confirm it fails, then revert (e.g. set the `isolation_probe` `select` policy to `using (true)`; proves the test detects a leak)
+- [x] 2.6 Temporarily break one policy locally, run `npm test`, confirm it fails, then revert (e.g. set the `isolation_probe` `select` policy to `using (true)`; proves the test detects a leak)
 - [ ] 2.7 CI run on the PR/branch is green, including the `npm test` step in the smoke job
 
 ### Phase 3: Production rollout
