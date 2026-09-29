@@ -245,21 +245,21 @@ Apply the migration to production Supabase. Human-run per the production-access 
 
 #### Automated
 
-- [x] 2.1 Isolation test passes against local Supabase: `npx supabase db reset && npm test`
-- [x] 2.2 Lint passes: `npm run lint`
-- [x] 2.3 Type check passes: `npx astro sync && npx astro check`
-- [x] 2.4 Build passes: `npm run build`
-- [x] 2.5 Existing auth smoke test still passes: `npm run smoke` (against `npm run preview`)
+- [x] 2.1 Isolation test passes against local Supabase: `npx supabase db reset && npm test` — 5c8d4b0
+- [x] 2.2 Lint passes: `npm run lint` — 5c8d4b0
+- [x] 2.3 Type check passes: `npx astro sync && npx astro check` — 5c8d4b0
+- [x] 2.4 Build passes: `npm run build` — 5c8d4b0
+- [x] 2.5 Existing auth smoke test still passes: `npm run smoke` (against `npm run preview`) — 5c8d4b0
 
 #### Manual
 
-- [x] 2.6 Temporarily break one policy locally, run `npm test`, confirm it fails, then revert (e.g. set the `isolation_probe` `select` policy to `using (true)`; proves the test detects a leak)
-- [ ] 2.7 CI run on the PR/branch is green, including the `npm test` step in the smoke job
+- [x] 2.6 Temporarily break one policy locally, run `npm test`, confirm it fails, then revert (e.g. set the `isolation_probe` `select` policy to `using (true)`; proves the test detects a leak) — 5c8d4b0
+- [x] 2.7 CI run on the PR/branch is green, including the `npm test` step in the smoke job — 5c8d4b0
 
 ### Phase 3: Production rollout
 
 #### Manual
 
-- [ ] 3.1 `npx supabase db push` applied `<timestamp>_per_user_isolation.sql` to production without errors
-- [ ] 3.2 Production dashboard shows `isolation_probe` with RLS enabled + 4 policies and a private `images` bucket with 4 storage policies
-- [ ] 3.3 Production auth still works: `BASE_URL=<worker-url> npm run smoke` passes
+- [x] 3.1 `npx supabase db push` applied `<timestamp>_per_user_isolation.sql` to production without errors
+- [x] 3.2 Production dashboard shows `isolation_probe` with RLS enabled + 4 policies and a private `images` bucket with 4 storage policies
+- [x] 3.3 Production auth still works: `BASE_URL=<worker-url> npm run smoke` passes
