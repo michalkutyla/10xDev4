@@ -9,11 +9,12 @@ export const DEFAULT_GENERATOR_MODEL: GeneratorModel = GENERATOR_MODELS[0];
 
 const GENERATE_TIMEOUT_MS = 120_000;
 
-// PRD: one default style for the MVP.
+// PRD: one default style for the MVP — black-and-white diary-comic line art.
 const PROMPT_PREFIX =
   "Draw the exact character shown in the reference image in the scene described below. " +
-  "Keep the character's appearance identical to the reference: same hair, face, eyes, skin, outfit, colours, " +
-  "accessories and body proportions. Use a simple hand-drawn comic doodle style with clean outlines and flat colours. " +
+  "Keep the character's appearance identical to the reference: same hair, face, eyes, skin, outfit, " +
+  "accessories and body proportions. Use a simple hand-drawn diary-comic doodle style: black ink lines on " +
+  "white paper, no colour fills and no shading. " +
   "Scene: ";
 
 export interface GenerateSceneInput {

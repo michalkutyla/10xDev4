@@ -450,15 +450,15 @@ None. There are no schema or storage changes. The new env values are optional, s
 
 #### Automated
 
-- [ ] 3.1 Lint passes: `npm run lint`
-- [ ] 3.2 Script runs against local dev end-to-end: `BASE_URL=http://localhost:4321 npm run spike` exits 0
+- [x] 3.1 Lint passes: `npm run lint`
+- [x] 3.2 Script runs against local dev end-to-end: `BASE_URL=http://localhost:4321 npm run spike` exits 0
 
 #### Manual
 
-- [ ] 3.3 `BASE_URL=<production worker url> npm run spike` exits 0 and saves an image that depicts the character
-- [ ] 3.4 `npx wrangler tail` shows no memory, CPU or limit errors for that request
-- [ ] 3.5 Wall time, `cost.totalUsd`, `sizes.*` and the models are copied into a draft of `spike-results.md`
-- [ ] 3.6 After `SPIKE_ENABLED=false`, the production endpoint returns 404
+- [x] 3.3 `BASE_URL=<production worker url> npm run spike` exits 0 and saves an image that depicts the character
+- [x] 3.4 `npx wrangler tail` shows no memory, CPU or limit errors for that request
+- [x] 3.5 Wall time, `cost.totalUsd`, `sizes.*` and the models are copied into a draft of `spike-results.md`
+- [x] 3.6 After `SPIKE_ENABLED=false`, the production endpoint returns 404
 
 ### Phase 4: Bake-off and results
 
