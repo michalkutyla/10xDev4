@@ -3,7 +3,7 @@ project: DoodleFam
 version: 1
 status: draft
 created: 2026-09-27
-updated: 2026-09-29
+updated: 2026-10-03
 prd_version: 1
 main_goal: speed
 top_blocker: time
@@ -42,7 +42,7 @@ Twórcy komiksowych „dzienników cwaniaczka” generują dziś obrazy w konsum
 | ID   | Issue | Change ID               | Outcome (user can …)                                                                                                           | Prerequisites | PRD refs                                              | Status   |
 | ---- | ----- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------- | ----------------------------------------------------- | -------- |
 | F-01 | #1    | per-user-data-isolation | (foundation) wzorzec własności danych i prywatnych obrazów + test izolacji między kontami                                      | —             | NFR (izolacja), Guardrails (izolacja), Access Control | done |
-| F-02 | #2    | image-provider-spike    | (foundation) wybrany dostawca generacji z referencją i model-sędzia, potwierdzeni jednym wywołaniem z produkcyjnego środowiska | —             | FR-006, FR-007, Guardrails (koszt)                    | ready    |
+| F-02 | #2    | image-provider-spike    | (foundation) wybrany dostawca generacji z referencją i model-sędzia, potwierdzeni jednym wywołaniem z produkcyjnego środowiska | —             | FR-006, FR-007, Guardrails (koszt)                    | in-progress |
 | S-01 | #3    | create-character        | użytkownik tworzy postać z imieniem i jednym obrazem referencyjnym i widzi listę swoich postaci                                | F-01          | FR-001, FR-002, FR-004                                | proposed |
 | S-02 | #5    | generate-scene-by-name  | użytkownik opisuje scenę po imieniu postaci i dostaje obraz wygenerowany z jej referencją                                      | S-01, F-02    | US-01, FR-006, NFR (postęp)                           | proposed |
 | S-03 | #6    | judge-verified-scene    | użytkownik dostaje tylko obraz zaakceptowany przez sędziego albo komunikat o wyczerpaniu prób                                  | S-02          | US-01, FR-007, Guardrails (koszt)                     | proposed |
@@ -98,7 +98,7 @@ Foundations below assume these are present and do NOT re-scaffold them.
   - Który dostawca generacji i który model-sędzia? — Owner: user. Block: no (rozstrzygnięcie to cel tego spike'a).
   - Czy limit pamięci środowiska wystarcza na referencję + wygenerowany obraz w jednym żądaniu? — Owner: user. Block: no.
 - **Risk:** Integracja AI to największa niewiadoma przy celu „szybkie dowiezienie”; spike równolegle z F-01/S-01 zdejmuje ją zanim S-02 zostanie zaplanowany na złym założeniu.
-- **Status:** ready
+- **Status:** in-progress
 
 ## Slices
 
