@@ -24,6 +24,8 @@ pnpm-debug.log*
 # cloudflare
 .dev.vars
 .wrangler/
+# local spike and bake-off output
+tmp/
 # macOS-specific files
 # jetbrains setting folder
 .idea/
