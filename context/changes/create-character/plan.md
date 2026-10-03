@@ -285,30 +285,30 @@ Additive migration only (new table, bucket limit). Existing objects in `images` 
 
 #### Automated
 
-- [x] 2.1 Lint passes: `npm run lint`
-- [x] 2.2 Typecheck passes: `npx astro sync && npx astro check`
-- [x] 2.3 Build passes: `npm run build`
-- [x] 2.4 Existing tests still pass: `npm test`
+- [x] 2.1 Lint passes: `npm run lint` — 24a834e
+- [x] 2.2 Typecheck passes: `npx astro sync && npx astro check` — 24a834e
+- [x] 2.3 Build passes: `npm run build` — 24a834e
+- [x] 2.4 Existing tests still pass: `npm test` — 24a834e
 
 #### Manual
 
-- [x] 2.5 With `npm run dev` and a signed-in session, `curl` (or the browser devtools) POST of a valid PNG to `/api/characters` returns a redirect to `/characters`, and the row plus the `<uid>/references/<id>.png` object exist in Studio
-- [x] 2.6 A duplicate name (different case, trailing space) redirects with the duplicate error and leaves no new file in storage
-- [x] 2.7 A 5 MB file redirects with a validation error and creates neither a row nor a file
+- [x] 2.5 With `npm run dev` and a signed-in session, `curl` (or the browser devtools) POST of a valid PNG to `/api/characters` returns a redirect to `/characters`, and the row plus the `<uid>/references/<id>.png` object exist in Studio — 24a834e
+- [x] 2.6 A duplicate name (different case, trailing space) redirects with the duplicate error and leaves no new file in storage — 24a834e
+- [x] 2.7 A 5 MB file redirects with a validation error and creates neither a row nor a file — 24a834e
 
 ### Phase 3: Characters page
 
 #### Automated
 
-- [ ] 3.1 Lint passes: `npm run lint`
-- [ ] 3.2 Typecheck passes: `npx astro sync && npx astro check`
-- [ ] 3.3 Build passes: `npm run build`
-- [ ] 3.4 Isolation tests pass: `npm test`
-- [ ] 3.5 Smoke test passes against a local preview, including the new `/characters` checks: `npm run smoke`
+- [x] 3.1 Lint passes: `npm run lint`
+- [x] 3.2 Typecheck passes: `npx astro sync && npx astro check`
+- [x] 3.3 Build passes: `npm run build`
+- [x] 3.4 Isolation tests pass: `npm test`
+- [x] 3.5 Smoke test passes against a local preview, including the new `/characters` checks: `npm run smoke`
 
 #### Manual
 
-- [ ] 3.6 Signed in, creating a character with a real drawing shows it at the top of `/characters` with a visible thumbnail
-- [ ] 3.7 Duplicate name (case/whitespace variant), > 4 MB file and wrong file type each show a readable error and the list is unchanged
-- [ ] 3.8 A second account sees an empty list and can create its own "Bartek" without a duplicate error
-- [ ] 3.9 Anonymous visit to `/characters` redirects to sign in; Topbar and dashboard links lead to the page
+- [x] 3.6 Signed in, creating a character with a real drawing shows it at the top of `/characters` with a visible thumbnail
+- [x] 3.7 Duplicate name (case/whitespace variant), > 4 MB file and wrong file type each show a readable error and the list is unchanged
+- [x] 3.8 A second account sees an empty list and can create its own "Bartek" without a duplicate error
+- [x] 3.9 Anonymous visit to `/characters` redirects to sign in; Topbar and dashboard links lead to the page
