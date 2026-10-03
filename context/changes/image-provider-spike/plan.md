@@ -450,25 +450,25 @@ None. There are no schema or storage changes. The new env values are optional, s
 
 #### Automated
 
-- [x] 3.1 Lint passes: `npm run lint`
-- [x] 3.2 Script runs against local dev end-to-end: `BASE_URL=http://localhost:4321 npm run spike` exits 0
+- [x] 3.1 Lint passes: `npm run lint` — 1a9d650
+- [x] 3.2 Script runs against local dev end-to-end: `BASE_URL=http://localhost:4321 npm run spike` exits 0 — 1a9d650
 
 #### Manual
 
-- [x] 3.3 `BASE_URL=<production worker url> npm run spike` exits 0 and saves an image that depicts the character
-- [x] 3.4 `npx wrangler tail` shows no memory, CPU or limit errors for that request
-- [x] 3.5 Wall time, `cost.totalUsd`, `sizes.*` and the models are copied into a draft of `spike-results.md`
-- [x] 3.6 After `SPIKE_ENABLED=false`, the production endpoint returns 404
+- [x] 3.3 `BASE_URL=<production worker url> npm run spike` exits 0 and saves an image that depicts the character — 1a9d650
+- [x] 3.4 `npx wrangler tail` shows no memory, CPU or limit errors for that request — 1a9d650
+- [x] 3.5 Wall time, `cost.totalUsd`, `sizes.*` and the models are copied into a draft of `spike-results.md` — 1a9d650
+- [x] 3.6 After `SPIKE_ENABLED=false`, the production endpoint returns 404 — 1a9d650
 
 ### Phase 4: Bake-off and results
 
 #### Automated
 
-- [ ] 4.1 Lint passes: `npm run lint`
-- [ ] 4.2 `node scripts/bakeoff.mjs score` runs on the labelled CSV and prints per-model metrics
+- [x] 4.1 Lint passes: `npm run lint`
+- [x] 4.2 `node scripts/bakeoff.mjs score` runs on the labelled CSV and prints per-model metrics
 
 #### Manual
 
-- [ ] 4.3 Bake-off completed with 20 rows (or stopped at the budget, with that noted), total spend ≤ $5
-- [ ] 4.4 Every row is hand-labelled `match` or `mismatch`
-- [ ] 4.5 `spike-results.md` names one generator with its rationale, gives the measured cost per attempt, and states judge false-accept and false-reject counts
+- [x] 4.3 Bake-off completed with 20 rows (or stopped at the budget, with that noted), total spend ≤ $5
+- [x] 4.4 Every row is hand-labelled `match` or `mismatch`
+- [x] 4.5 `spike-results.md` names one generator with its rationale, gives the measured cost per attempt, and states judge false-accept and false-reject counts
