@@ -6,6 +6,7 @@
 // Note: RLS denies silently on select/update/delete (empty result, no error), and storage `remove` of a foreign
 // object "succeeds" with empty data - so those cases are asserted on returned rows and on a re-read as the owner.
 // Only an insert that violates a `with check` policy returns an error (Postgres code 42501).
+// A unique-index violation (e.g. a duplicate character name for the same owner) returns Postgres code 23505.
 
 import { createClient } from "@supabase/supabase-js";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -26,6 +27,8 @@ const supabaseKey = SUPABASE_KEY;
 const BUCKET = "images";
 const PASSWORD = "Isolation-Test-Passw0rd!";
 const ORIGINAL_NOTE = "owned by A";
+// `images` bucket file_size_limit (4 MB), set in the characters migration.
+const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
 
 // A valid 1x1 transparent PNG (the bucket only accepts image MIME types).
 const PNG_BASE64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
@@ -136,6 +139,87 @@ describe("cross-account isolation", () => {
     });
   });
 
+  describe("table characters", () => {
+    const CHARACTER_NAME = "Bartek";
+    let characterId: string;
+
+    // The table cases need no real file; `image_path` only has to look like `<uid>/references/<uuid>.png`.
+    function insertCharacter(account: Account, name: string) {
+      return account.client
+        .from("characters")
+        .insert({ name, image_path: `${account.id}/references/${crypto.randomUUID()}.png` })
+        .select("id")
+        .single<{ id: string }>();
+    }
+
+    async function readCharacterAsA() {
+      const { data, error } = await a.client.from("characters").select("id, owner_id, name").eq("id", characterId);
+      expect(error).toBeNull();
+      return data;
+    }
+
+    beforeAll(async () => {
+      const { data, error } = await insertCharacter(a, CHARACTER_NAME);
+      if (error) throw error;
+      characterId = data.id;
+    });
+
+    it("owner A can read its row (positive control)", async () => {
+      expect(await readCharacterAsA()).toEqual([{ id: characterId, owner_id: a.id, name: CHARACTER_NAME }]);
+    });
+
+    it("B cannot select A's row", async () => {
+      const { data, error } = await b.client.from("characters").select("id").eq("id", characterId);
+      expect(error).toBeNull();
+      expect(data).toEqual([]);
+    });
+
+    it("B cannot update A's row", async () => {
+      const { data, error } = await b.client
+        .from("characters")
+        .update({ name: "Hijacked" })
+        .eq("id", characterId)
+        .select();
+      expect(error).toBeNull();
+      expect(data).toEqual([]);
+      expect(await readCharacterAsA()).toEqual([{ id: characterId, owner_id: a.id, name: CHARACTER_NAME }]);
+    });
+
+    it("B cannot delete A's row", async () => {
+      const { data, error } = await b.client.from("characters").delete().eq("id", characterId).select();
+      expect(error).toBeNull();
+      expect(data).toEqual([]);
+      expect(await readCharacterAsA()).toHaveLength(1);
+    });
+
+    it("B cannot insert a row owned by A", async () => {
+      const { error } = await b.client.from("characters").insert({
+        owner_id: a.id,
+        name: "Forged",
+        image_path: `${a.id}/references/${crypto.randomUUID()}.png`,
+      });
+      expect(error?.code).toBe("42501");
+    });
+
+    it("anonymous user cannot select A's row", async () => {
+      const { data, error } = await anon.from("characters").select("id").eq("id", characterId);
+      expect(error).toBeNull();
+      expect(data).toEqual([]);
+      expect(await readCharacterAsA()).toHaveLength(1);
+    });
+
+    it("A cannot have two characters whose names differ only by case", async () => {
+      // A already owns "Bartek" (inserted in beforeAll).
+      const { error } = await insertCharacter(a, CHARACTER_NAME.toLowerCase());
+      expect(error?.code).toBe("23505");
+    });
+
+    it("B can use a name A already has (uniqueness is per owner)", async () => {
+      const { error } = await insertCharacter(b, CHARACTER_NAME);
+      expect(error).toBeNull();
+    });
+  });
+
   describe("storage bucket images", () => {
     it("owner A can download its object (positive control)", async () => {
       await expectADownloads(aPath);
@@ -196,6 +280,18 @@ describe("cross-account isolation", () => {
       const { error: moveError } = await a.client.storage.from(BUCKET).move(sourcePath, `${b.id}/references/moved.png`);
       expect(moveError).not.toBeNull();
       await expectADownloads(sourcePath);
+    });
+
+    it("A cannot upload an object larger than the 4 MB bucket limit", async () => {
+      // Only the size matters here: the bucket rejects it on file_size_limit before looking at the content.
+      const oversized = new Uint8Array(MAX_UPLOAD_BYTES + 1);
+      const path = `${a.id}/references/oversized.png`;
+      const { error } = await a.client.storage.from(BUCKET).upload(path, oversized, { contentType: "image/png" });
+      expect(error).not.toBeNull();
+
+      const { data: aList, error: listError } = await a.client.storage.from(BUCKET).list(`${a.id}/references`);
+      expect(listError).toBeNull();
+      expect(aList?.map((object) => object.name)).not.toContain("oversized.png");
     });
   });
 });

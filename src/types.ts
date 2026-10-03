@@ -42,3 +42,25 @@ export interface Verdict {
   accepted: boolean;
   reasons: string[];
 }
+
+// --- Characters (S-01) ---
+
+/** A character owned by the current user (row of `public.characters`). */
+export interface Character {
+  id: string;
+  name: string;
+  /** Storage path in the `images` bucket: `<uid>/references/<character_id>.<ext>`. */
+  imagePath: string;
+  /** ISO 8601 timestamp. */
+  createdAt: string;
+}
+
+/** One entry of the character list, with a short-lived signed URL for the reference image. */
+export interface CharacterListItem {
+  id: string;
+  name: string;
+  /** ISO 8601 timestamp. */
+  createdAt: string;
+  /** Signed URL of the reference image; `null` when signing failed or the file is missing. */
+  imageUrl: string | null;
+}
