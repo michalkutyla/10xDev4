@@ -421,30 +421,30 @@ None. There are no schema or storage changes. The new env values are optional, s
 
 #### Automated
 
-- [x] 1.1 Unit tests pass: `npx vitest run tests/ai-services.test.ts`
-- [x] 1.2 Lint passes: `npm run lint`
-- [x] 1.3 Type check passes: `npx astro sync && npx astro check`
-- [x] 1.4 Build passes without AI keys set: `npm run build`
+- [x] 1.1 Unit tests pass: `npx vitest run tests/ai-services.test.ts` — 36de4c2
+- [x] 1.2 Lint passes: `npm run lint` — 36de4c2
+- [x] 1.3 Type check passes: `npx astro sync && npx astro check` — 36de4c2
+- [x] 1.4 Build passes without AI keys set: `npm run build` — 36de4c2
 
 #### Manual
 
-- [x] 1.5 `.env.example` lists every key the app reads, and README's `cp .env.example .dev.vars` step works
+- [x] 1.5 `.env.example` lists every key the app reads, and README's `cp .env.example .dev.vars` step works — 36de4c2
 
 ### Phase 2: Spike endpoint
 
 #### Automated
 
-- [ ] 2.1 Lint passes: `npm run lint`
-- [ ] 2.2 Type check passes: `npx astro sync && npx astro check`
-- [ ] 2.3 Build passes: `npm run build`
-- [ ] 2.4 Unit tests still pass: `npx vitest run tests/ai-services.test.ts`
+- [x] 2.1 Lint passes: `npm run lint`
+- [x] 2.2 Type check passes: `npx astro sync && npx astro check`
+- [x] 2.3 Build passes: `npm run build`
+- [x] 2.4 Unit tests still pass: `npx vitest run tests/ai-services.test.ts`
 
 #### Manual
 
-- [ ] 2.5 With `SPIKE_ENABLED=false` in `.dev.vars`, `POST /api/spike/generate` returns 404
-- [ ] 2.6 With the flag on and no session, it returns 401; with a session and a 6 MB file, it returns 400
-- [ ] 2.7 With the flag on, a session and a real reference doodle, the Gemini default returns 200 with an image that visibly depicts the character, a verdict with 7 checks, and a non-zero `cost.totalUsd`
-- [ ] 2.8 It is noted whether the images endpoint returned `usage.cost` directly or needed the generation lookup
+- [x] 2.5 With `SPIKE_ENABLED=false` in `.dev.vars`, `POST /api/spike/generate` returns 404
+- [x] 2.6 With the flag on and no session, it returns 401; with a session and a 6 MB file, it returns 400
+- [x] 2.7 With the flag on, a session and a real reference doodle, the Gemini default returns 200 with an image that visibly depicts the character, a verdict with 7 checks, and a non-zero `cost.totalUsd`
+- [x] 2.8 It is noted whether the images endpoint returned `usage.cost` directly or needed the generation lookup
 
 ### Phase 3: Production proof
 

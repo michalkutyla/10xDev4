@@ -40,7 +40,7 @@ export async function generateScene({
     {
       model,
       prompt: PROMPT_PREFIX + scenePrompt,
-      input_references: [toDataUrl(reference)],
+      input_references: [{ type: "image_url", image_url: { url: toDataUrl(reference) } }],
       aspect_ratio: "1:1",
       ...modelOptions(model),
     },

@@ -111,7 +111,7 @@ describe("generateScene", () => {
     const body = requestBody(fetchMock);
     expect(body).toMatchObject({
       model: "google/gemini-3.1-flash-image",
-      input_references: [REFERENCE_DATA_URL],
+      input_references: [{ type: "image_url", image_url: { url: REFERENCE_DATA_URL } }],
       aspect_ratio: "1:1",
       resolution: "1K",
     });
@@ -132,7 +132,7 @@ describe("generateScene", () => {
     const body = requestBody(fetchMock);
     expect(body).toMatchObject({
       model: "openai/gpt-image-2.5-flare",
-      input_references: [REFERENCE_DATA_URL],
+      input_references: [{ type: "image_url", image_url: { url: REFERENCE_DATA_URL } }],
       quality: "medium",
     });
     expect(body).not.toHaveProperty("resolution");
