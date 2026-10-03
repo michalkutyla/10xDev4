@@ -464,11 +464,11 @@ None. There are no schema or storage changes. The new env values are optional, s
 
 #### Automated
 
-- [x] 4.1 Lint passes: `npm run lint`
-- [x] 4.2 `node scripts/bakeoff.mjs score` runs on the labelled CSV and prints per-model metrics
+- [x] 4.1 Lint passes: `npm run lint` — 57e2fb5
+- [x] 4.2 `node scripts/bakeoff.mjs score` runs on the labelled CSV and prints per-model metrics — 57e2fb5
 
 #### Manual
 
-- [x] 4.3 Bake-off completed with 20 rows (or stopped at the budget, with that noted), total spend ≤ $5
-- [x] 4.4 Every row is hand-labelled `match` or `mismatch`
-- [x] 4.5 `spike-results.md` names one generator with its rationale, gives the measured cost per attempt, and states judge false-accept and false-reject counts
+- [x] 4.3 Bake-off completed with 20 rows (or stopped at the budget, with that noted), total spend ≤ $5 — 57e2fb5
+- [x] 4.4 Every row is hand-labelled `match` or `mismatch` — 57e2fb5
+- [x] 4.5 `spike-results.md` names one generator with its rationale, gives the measured cost per attempt, and states judge false-accept and false-reject counts — 57e2fb5
