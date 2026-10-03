@@ -272,29 +272,29 @@ Additive migration only (new table, bucket limit). Existing objects in `images` 
 
 #### Automated
 
-- [x] 1.1 Migration applies cleanly on a fresh local database: `npx supabase db reset`
-- [x] 1.2 Isolation tests pass, including the new `characters` cases: `npm test`
-- [x] 1.3 Lint passes: `npm run lint`
-- [x] 1.4 Typecheck passes: `npx astro sync && npx astro check`
+- [x] 1.1 Migration applies cleanly on a fresh local database: `npx supabase db reset` — 3539247
+- [x] 1.2 Isolation tests pass, including the new `characters` cases: `npm test` — 3539247
+- [x] 1.3 Lint passes: `npm run lint` — 3539247
+- [x] 1.4 Typecheck passes: `npx astro sync && npx astro check` — 3539247
 
 #### Manual
 
-- [x] 1.5 In local Supabase Studio, `characters` shows RLS enabled with exactly four policies and the `images` bucket shows a 4 MB size limit
+- [x] 1.5 In local Supabase Studio, `characters` shows RLS enabled with exactly four policies and the `images` bucket shows a 4 MB size limit — 3539247
 
 ### Phase 2: Create-character endpoint
 
 #### Automated
 
-- [ ] 2.1 Lint passes: `npm run lint`
-- [ ] 2.2 Typecheck passes: `npx astro sync && npx astro check`
-- [ ] 2.3 Build passes: `npm run build`
-- [ ] 2.4 Existing tests still pass: `npm test`
+- [x] 2.1 Lint passes: `npm run lint`
+- [x] 2.2 Typecheck passes: `npx astro sync && npx astro check`
+- [x] 2.3 Build passes: `npm run build`
+- [x] 2.4 Existing tests still pass: `npm test`
 
 #### Manual
 
-- [ ] 2.5 With `npm run dev` and a signed-in session, `curl` (or the browser devtools) POST of a valid PNG to `/api/characters` returns a redirect to `/characters`, and the row plus the `<uid>/references/<id>.png` object exist in Studio
-- [ ] 2.6 A duplicate name (different case, trailing space) redirects with the duplicate error and leaves no new file in storage
-- [ ] 2.7 A 5 MB file redirects with a validation error and creates neither a row nor a file
+- [x] 2.5 With `npm run dev` and a signed-in session, `curl` (or the browser devtools) POST of a valid PNG to `/api/characters` returns a redirect to `/characters`, and the row plus the `<uid>/references/<id>.png` object exist in Studio
+- [x] 2.6 A duplicate name (different case, trailing space) redirects with the duplicate error and leaves no new file in storage
+- [x] 2.7 A 5 MB file redirects with a validation error and creates neither a row nor a file
 
 ### Phase 3: Characters page
 
