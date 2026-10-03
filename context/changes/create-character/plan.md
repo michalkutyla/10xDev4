@@ -300,15 +300,15 @@ Additive migration only (new table, bucket limit). Existing objects in `images` 
 
 #### Automated
 
-- [x] 3.1 Lint passes: `npm run lint`
-- [x] 3.2 Typecheck passes: `npx astro sync && npx astro check`
-- [x] 3.3 Build passes: `npm run build`
-- [x] 3.4 Isolation tests pass: `npm test`
-- [x] 3.5 Smoke test passes against a local preview, including the new `/characters` checks: `npm run smoke`
+- [x] 3.1 Lint passes: `npm run lint` — f269f48
+- [x] 3.2 Typecheck passes: `npx astro sync && npx astro check` — f269f48
+- [x] 3.3 Build passes: `npm run build` — f269f48
+- [x] 3.4 Isolation tests pass: `npm test` — f269f48
+- [x] 3.5 Smoke test passes against a local preview, including the new `/characters` checks: `npm run smoke` — f269f48
 
 #### Manual
 
-- [x] 3.6 Signed in, creating a character with a real drawing shows it at the top of `/characters` with a visible thumbnail
-- [x] 3.7 Duplicate name (case/whitespace variant), > 4 MB file and wrong file type each show a readable error and the list is unchanged
-- [x] 3.8 A second account sees an empty list and can create its own "Bartek" without a duplicate error
-- [x] 3.9 Anonymous visit to `/characters` redirects to sign in; Topbar and dashboard links lead to the page
+- [x] 3.6 Signed in, creating a character with a real drawing shows it at the top of `/characters` with a visible thumbnail — f269f48
+- [x] 3.7 Duplicate name (case/whitespace variant), > 4 MB file and wrong file type each show a readable error and the list is unchanged — f269f48
+- [x] 3.8 A second account sees an empty list and can create its own "Bartek" without a duplicate error — f269f48
+- [x] 3.9 Anonymous visit to `/characters` redirects to sign in; Topbar and dashboard links lead to the page — f269f48

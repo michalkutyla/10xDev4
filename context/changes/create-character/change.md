@@ -1,7 +1,7 @@
 ---
 change_id: create-character
 title: Create character
-status: implementing
+status: implemented
 created: 2026-10-03
 updated: 2026-10-03
 archived_at: null
