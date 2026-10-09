@@ -140,3 +140,15 @@ export async function listCharacters(supabase: SupabaseClient): Promise<Characte
     imageUrl: signedUrls.get(row.image_path) ?? null,
   }));
 }
+
+/** Lists the current user's character names, sorted alphabetically (case-insensitive). No URL signing. */
+export async function listCharacterNames(supabase: SupabaseClient): Promise<string[]> {
+  const { data: rows, error } = await supabase
+    .from("characters")
+    .select("name")
+    .overrideTypes<{ name: string }[], { merge: false }>();
+  if (error) {
+    throw new Error(`Failed to list character names: ${error.message}`);
+  }
+  return rows.map((row) => row.name).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+}

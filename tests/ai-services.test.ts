@@ -101,7 +101,12 @@ describe("generateScene", () => {
       jsonResponse({ data: [{ b64_json: "AQID", media_type: "image/png" }], usage: { cost: 0.067 } }),
     );
 
-    await generateScene({ reference: REFERENCE, scenePrompt: "at the beach", apiKey: API_KEY });
+    await generateScene({
+      reference: REFERENCE,
+      scenePrompt: "at the beach",
+      model: "google/gemini-3.1-flash-image",
+      apiKey: API_KEY,
+    });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] ?? [];
@@ -141,7 +146,12 @@ describe("generateScene", () => {
   it("parses b64_json, media_type and usage.cost", async () => {
     stubFetch(jsonResponse({ data: [{ b64_json: "AQIDBAU=", media_type: "image/jpeg" }], usage: { cost: 0.0672 } }));
 
-    const image = await generateScene({ reference: REFERENCE, scenePrompt: "x", apiKey: API_KEY });
+    const image = await generateScene({
+      reference: REFERENCE,
+      scenePrompt: "x",
+      model: "google/gemini-3.1-flash-image",
+      apiKey: API_KEY,
+    });
 
     expect(image).toMatchObject({
       mediaType: "image/jpeg",

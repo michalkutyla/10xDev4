@@ -64,3 +64,16 @@ export interface CharacterListItem {
   /** Signed URL of the reference image; `null` when signing failed or the file is missing. */
   imageUrl: string | null;
 }
+
+// --- Scenes (S-02) ---
+
+/** A freshly generated and saved scene, as returned by `POST /api/scenes`. */
+export interface GeneratedSceneResult {
+  id: string;
+  characterName: string;
+  prompt: string;
+  /** Signed URL of the scene image; `null` when signing failed after a successful save. */
+  imageUrl: string | null;
+  /** ISO 8601 timestamp. */
+  createdAt: string;
+}

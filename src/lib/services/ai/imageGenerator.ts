@@ -5,7 +5,8 @@ import { AiProviderError, fromBase64, isRecord, openRouterRequest, toDataUrl, ty
 
 export const GENERATOR_MODELS = ["google/gemini-3.1-flash-image", "openai/gpt-image-2.5-flare"] as const;
 export type GeneratorModel = (typeof GENERATOR_MODELS)[number];
-export const DEFAULT_GENERATOR_MODEL: GeneratorModel = GENERATOR_MODELS[0];
+// Spike decision (F-02): gpt-image is about 3x cheaper than Gemini with the same consistency.
+export const DEFAULT_GENERATOR_MODEL: GeneratorModel = "openai/gpt-image-2.5-flare";
 
 const GENERATE_TIMEOUT_MS = 120_000;
 

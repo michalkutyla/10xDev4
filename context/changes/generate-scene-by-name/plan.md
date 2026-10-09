@@ -314,23 +314,23 @@ Additive migration: a new table plus a unique constraint on `characters(id, owne
 
 #### Automated
 
-- [x] 1.1 Migration applies cleanly: `npx supabase db reset`
-- [x] 1.2 Isolation tests pass, including the new `table scenes` cases: `npx vitest run tests/isolation.test.ts`
-- [x] 1.3 Lint passes: `npm run lint`
+- [x] 1.1 Migration applies cleanly: `npx supabase db reset` — 80f06d0
+- [x] 1.2 Isolation tests pass, including the new `table scenes` cases: `npx vitest run tests/isolation.test.ts` — 80f06d0
+- [x] 1.3 Lint passes: `npm run lint` — 80f06d0
 
 #### Manual
 
-- [x] 1.4 In local Supabase Studio, `scenes` shows RLS enabled with exactly four policies, all `to authenticated`
+- [x] 1.4 In local Supabase Studio, `scenes` shows RLS enabled with exactly four policies, all `to authenticated` — 80f06d0
 
 ### Phase 2: Generation service + `POST /api/scenes`
 
 #### Automated
 
-- [ ] 2.1 Unit tests pass: `npx vitest run tests/scenes.test.ts`
-- [ ] 2.2 Full test suite passes (needs local Supabase): `npm test`
-- [ ] 2.3 Lint passes: `npm run lint`
-- [ ] 2.4 Typecheck passes: `npx astro sync && npx astro check`
-- [ ] 2.5 Build passes: `npm run build`
+- [x] 2.1 Unit tests pass: `npx vitest run tests/scenes.test.ts`
+- [x] 2.2 Full test suite passes (needs local Supabase): `npm test`
+- [x] 2.3 Lint passes: `npm run lint`
+- [x] 2.4 Typecheck passes: `npx astro sync && npx astro check`
+- [x] 2.5 Build passes: `npm run build`
 
 #### Manual
 
