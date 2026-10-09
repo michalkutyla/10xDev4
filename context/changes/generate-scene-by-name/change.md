@@ -1,7 +1,7 @@
 ---
 change_id: generate-scene-by-name
 title: Generate scene by name
-status: implementing
+status: implemented
 created: 2026-10-03
 updated: 2026-10-09
 archived_at: null

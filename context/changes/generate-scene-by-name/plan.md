@@ -342,16 +342,16 @@ Additive migration: a new table plus a unique constraint on `characters(id, owne
 
 #### Automated
 
-- [x] 3.1 Lint passes: `npm run lint`
-- [x] 3.2 Typecheck passes: `npx astro sync && npx astro check`
-- [x] 3.3 Build passes: `npm run build`
-- [x] 3.4 Full test suite passes: `npm test`
-- [x] 3.5 Auth smoke test passes against a running server: `npm run smoke`
+- [x] 3.1 Lint passes: `npm run lint` — 69c0634
+- [x] 3.2 Typecheck passes: `npx astro sync && npx astro check` — 69c0634
+- [x] 3.3 Build passes: `npm run build` — 69c0634
+- [x] 3.4 Full test suite passes: `npm test` — 69c0634
+- [x] 3.5 Auth smoke test passes against a running server: `npm run smoke` — 69c0634
 
 #### Manual
 
-- [x] 3.6 Locally: generate a scene; spinner and elapsed counter run continuously, button locked, image appears after ~10–20 s
-- [x] 3.7 A user with no characters sees the empty state linking to `/characters`
-- [x] 3.8 Signed out, `/scenes` redirects to sign-in
-- [x] 3.9 An error is shown readably and the form recovers
-- [x] 3.10 After deploy: one gpt-image generation succeeds on the Worker with no limit errors in `wrangler tail`; latency and image size noted
+- [x] 3.6 Locally: generate a scene; spinner and elapsed counter run continuously, button locked, image appears after ~10–20 s — 69c0634
+- [x] 3.7 A user with no characters sees the empty state linking to `/characters` — 69c0634
+- [x] 3.8 Signed out, `/scenes` redirects to sign-in — 69c0634
+- [x] 3.9 An error is shown readably and the form recovers — 69c0634
+- [x] 3.10 After deploy: one gpt-image generation succeeds on the Worker with no limit errors in `wrangler tail`; latency and image size noted — 69c0634
