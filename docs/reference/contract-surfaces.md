@@ -39,4 +39,13 @@ plus an index on `owner_id`, RLS enabled, and one policy per operation `to authe
 - **Columns**: `id uuid` (default `gen_random_uuid()`), `owner_id uuid` (per the `owner_id` contract above), `name text not null` (1–50 characters, equal to `btrim(name)`), `image_path text not null`, `created_at timestamptz not null default now()`.
 - **Uniqueness**: unique index on `(owner_id, lower(name))` — names are unique per owner, case-insensitively; a violation surfaces as Postgres `23505`. Different owners may reuse the same name.
 - **`image_path`**: `<uid>/references/<character_id>.<ext>` in the `images` bucket.
+- **Unique constraint `characters_id_owner_id_key`**: `unique (id, owner_id)`, added in `supabase/migrations/20261009222656_scenes.sql` as the target of the `scenes` composite foreign key. Do not drop it while `scenes` references it.
 - **Verified by**: `tests/isolation.test.ts` (`table characters` cases).
+
+## Table `scenes`
+
+- **Defined in**: `supabase/migrations/20261009222656_scenes.sql`
+- **Columns**: `id uuid` (default `gen_random_uuid()`), `owner_id uuid` (per the `owner_id` contract above), `character_id uuid not null`, `prompt text not null` (1–1000 characters, equal to `btrim(prompt)`; a violation surfaces as Postgres `23514`), `image_path text not null`, `model text not null`, `cost_usd numeric` (nullable — the provider may not report a cost), `created_at timestamptz not null default now()`. Indexes on `owner_id` and `character_id`.
+- **Composite FK**: `(character_id, owner_id) references characters (id, owner_id)` (`scenes_character_id_owner_id_fkey`) — a scene can only reference a character of the same owner. FK checks bypass RLS, so this is what stops one account from attaching a scene to another account's character; a violation surfaces as Postgres `23503`. Uses the default `on delete no action` (checked at end of statement), not `restrict` (checked immediately, which would block the `auth.users` cascade that deletes a user's characters and scenes in one statement). Deleting a character that still has scenes is rejected (`23503`).
+- **`image_path`**: `<uid>/scenes/<scene_id>.<ext>` in the `images` bucket.
+- **Verified by**: `tests/isolation.test.ts` (`table scenes` cases, plus the `scenes` storage case).

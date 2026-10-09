@@ -7,6 +7,8 @@
 // object "succeeds" with empty data - so those cases are asserted on returned rows and on a re-read as the owner.
 // Only an insert that violates a `with check` policy returns an error (Postgres code 42501).
 // A unique-index violation (e.g. a duplicate character name for the same owner) returns Postgres code 23505.
+// A foreign-key violation (e.g. a scene referencing another owner's character) returns 23503, and a check
+// constraint violation (e.g. an empty scene prompt) returns 23514.
 
 import { createClient } from "@supabase/supabase-js";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -220,6 +222,117 @@ describe("cross-account isolation", () => {
     });
   });
 
+  describe("table scenes", () => {
+    const PROMPT = "Bartek rides a dragon over the city";
+    const MODEL = "test-model";
+    let aCharacterId: string;
+    let sceneId: string;
+
+    // The table cases need no real file; `image_path` only has to look like `<uid>/scenes/<uuid>.png`.
+    function insertScene(account: Account, characterId: string, prompt: string) {
+      return account.client
+        .from("scenes")
+        .insert({
+          character_id: characterId,
+          prompt,
+          image_path: `${account.id}/scenes/${crypto.randomUUID()}.png`,
+          model: MODEL,
+        })
+        .select("id")
+        .single<{ id: string }>();
+    }
+
+    async function readSceneAsA() {
+      const { data, error } = await a.client
+        .from("scenes")
+        .select("id, owner_id, character_id, prompt")
+        .eq("id", sceneId);
+      expect(error).toBeNull();
+      return data;
+    }
+
+    beforeAll(async () => {
+      const { data: character, error: characterError } = await a.client
+        .from("characters")
+        .insert({ name: "Scene Hero", image_path: `${a.id}/references/${crypto.randomUUID()}.png` })
+        .select("id")
+        .single<{ id: string }>();
+      if (characterError) throw characterError;
+      aCharacterId = character.id;
+
+      const { data: scene, error: sceneError } = await insertScene(a, aCharacterId, PROMPT);
+      if (sceneError) throw sceneError;
+      sceneId = scene.id;
+    });
+
+    it("owner A can read its row (positive control)", async () => {
+      expect(await readSceneAsA()).toEqual([
+        { id: sceneId, owner_id: a.id, character_id: aCharacterId, prompt: PROMPT },
+      ]);
+    });
+
+    it("B cannot select A's row", async () => {
+      const { data, error } = await b.client.from("scenes").select("id").eq("id", sceneId);
+      expect(error).toBeNull();
+      expect(data).toEqual([]);
+    });
+
+    it("B cannot update A's row", async () => {
+      const { data, error } = await b.client
+        .from("scenes")
+        .update({ prompt: "hijacked by B" })
+        .eq("id", sceneId)
+        .select();
+      expect(error).toBeNull();
+      expect(data).toEqual([]);
+      expect(await readSceneAsA()).toEqual([
+        { id: sceneId, owner_id: a.id, character_id: aCharacterId, prompt: PROMPT },
+      ]);
+    });
+
+    it("B cannot delete A's row", async () => {
+      const { data, error } = await b.client.from("scenes").delete().eq("id", sceneId).select();
+      expect(error).toBeNull();
+      expect(data).toEqual([]);
+      expect(await readSceneAsA()).toHaveLength(1);
+    });
+
+    it("B cannot insert a row owned by A", async () => {
+      const { error } = await b.client.from("scenes").insert({
+        owner_id: a.id,
+        character_id: aCharacterId,
+        prompt: "forged by B",
+        image_path: `${a.id}/scenes/${crypto.randomUUID()}.png`,
+        model: MODEL,
+      });
+      expect(error?.code).toBe("42501");
+    });
+
+    it("anonymous user cannot select A's row", async () => {
+      const { data, error } = await anon.from("scenes").select("id").eq("id", sceneId);
+      expect(error).toBeNull();
+      expect(data).toEqual([]);
+      expect(await readSceneAsA()).toHaveLength(1);
+    });
+
+    it("B cannot insert a scene that references A's character", async () => {
+      // owner_id defaults to B, so the composite FK (character_id, owner_id) finds no character owned by B.
+      // FK checks bypass RLS - without the composite key this insert would succeed.
+      const { error } = await insertScene(b, aCharacterId, "B borrows A's character");
+      expect(error?.code).toBe("23503");
+    });
+
+    it("A cannot insert an empty prompt", async () => {
+      const { error } = await insertScene(a, aCharacterId, "");
+      expect(error?.code).toBe("23514");
+    });
+
+    it("A cannot insert a prompt longer than 1000 characters", async () => {
+      const { error } = await insertScene(a, aCharacterId, "x".repeat(1001));
+      expect(error?.code).toBe("23514");
+    });
+  });
+
   describe("storage bucket images", () => {
     it("owner A can download its object (positive control)", async () => {
       await expectADownloads(aPath);
@@ -280,6 +393,17 @@ describe("cross-account isolation", () => {
       const { error: moveError } = await a.client.storage.from(BUCKET).move(sourcePath, `${b.id}/references/moved.png`);
       expect(moveError).not.toBeNull();
       await expectADownloads(sourcePath);
+    });
+
+    it("A's scenes object is readable by A but not by B", async () => {
+      const scenePath = `${a.id}/scenes/${crypto.randomUUID()}.png`;
+      const { error: uploadError } = await uploadPng(a.client, scenePath);
+      expect(uploadError).toBeNull();
+      await expectADownloads(scenePath);
+
+      const { data, error } = await b.client.storage.from(BUCKET).download(scenePath);
+      expect(error).not.toBeNull();
+      expect(data).toBeNull();
     });
 
     it("A cannot upload an object larger than the 4 MB bucket limit", async () => {

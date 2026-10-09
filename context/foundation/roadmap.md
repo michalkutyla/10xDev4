@@ -3,7 +3,7 @@ project: DoodleFam
 version: 1
 status: draft
 created: 2026-09-27
-updated: 2026-10-03
+updated: 2026-10-09
 prd_version: 1
 main_goal: speed
 top_blocker: time
@@ -44,7 +44,7 @@ Twórcy komiksowych „dzienników cwaniaczka” generują dziś obrazy w konsum
 | F-01 | #1    | per-user-data-isolation | (foundation) wzorzec własności danych i prywatnych obrazów + test izolacji między kontami                                      | —             | NFR (izolacja), Guardrails (izolacja), Access Control | done |
 | F-02 | #2    | image-provider-spike    | (foundation) wybrany dostawca generacji z referencją i model-sędzia, potwierdzeni jednym wywołaniem z produkcyjnego środowiska | —             | FR-006, FR-007, Guardrails (koszt)                    | done |
 | S-01 | #3    | create-character        | użytkownik tworzy postać z imieniem i jednym obrazem referencyjnym i widzi listę swoich postaci                                | F-01          | FR-001, FR-002, FR-004                                | done |
-| S-02 | #5    | generate-scene-by-name  | użytkownik opisuje scenę po imieniu postaci i dostaje obraz wygenerowany z jej referencją                                      | S-01, F-02    | US-01, FR-006, NFR (postęp)                           | proposed |
+| S-02 | #5    | generate-scene-by-name  | użytkownik opisuje scenę po imieniu postaci i dostaje obraz wygenerowany z jej referencją                                      | S-01, F-02    | US-01, FR-006, NFR (postęp)                           | in-progress |
 | S-03 | #6    | judge-verified-scene    | użytkownik dostaje tylko obraz zaakceptowany przez sędziego albo komunikat o wyczerpaniu prób                                  | S-02          | US-01, FR-007, Guardrails (koszt)                     | proposed |
 | S-04 | #7    | scene-gallery           | użytkownik przegląda historię/galerię swoich wygenerowanych scen                                                               | S-02          | FR-004                                                | proposed |
 | S-05 | #4    | edit-delete-character   | użytkownik podmienia obraz referencyjny postaci albo usuwa postać                                                              | S-01          | FR-005                                                | proposed |
@@ -126,7 +126,7 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Unknowns:**
   - Kolizja imion postaci (Open Roadmap Question 1) — Owner: user. Block: no.
 - **Risk:** Najwcześniejszy dowód wartości produktu; świadomie bez sędziego (decyzja z wywiadu), więc do czasu S-03 wynik nie spełnia jeszcze pełnego kryterium sukcesu.
-- **Status:** proposed
+- **Status:** in-progress
 
 ### S-03: Weryfikacja sędzią z limitem prób
 
