@@ -40,9 +40,16 @@ if (!supabase) {
       </section>
 
       <section class="rounded-2xl border border-white/10 bg-white/10 p-8 text-white backdrop-blur-xl">
-        <h2 class="mb-6 bg-gradient-to-r from-blue-200 to-purple-200 bg-clip-text text-2xl font-bold text-transparent">
-          Your characters
-        </h2>
+        <div class="mb-6 flex flex-wrap items-baseline justify-between gap-2">
+          <h2 class="bg-gradient-to-r from-blue-200 to-purple-200 bg-clip-text text-2xl font-bold text-transparent">
+            Your characters
+          </h2>
+          {characters.length > 0 && (
+            <a href="/scenes" class="text-sm text-purple-300 transition-colors hover:text-purple-100 hover:underline">
+              Generate a scene →
+            </a>
+          )}
+        </div>
         {listError ? (
           <p class="rounded-lg border border-red-500/30 bg-red-900/30 px-3 py-2 text-sm text-red-300">{listError}</p>
         ) : characters.length === 0 ? (
