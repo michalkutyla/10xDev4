@@ -351,30 +351,30 @@ Make the waiting state honest about verification and retries. Then verify the wh
 
 #### Automated
 
-- [x] 2.1 Loop unit tests pass: `npx vitest run tests/scene-attempts.test.ts`
-- [x] 2.2 Existing AI and scenes unit tests still pass: `npx vitest run tests/ai-services.test.ts tests/scenes.test.ts`
-- [x] 2.3 Lint passes: `npm run lint`
-- [x] 2.4 Typecheck passes: `npx astro sync && npx astro check`
-- [x] 2.5 Build passes: `npm run build`
+- [x] 2.1 Loop unit tests pass: `npx vitest run tests/scene-attempts.test.ts` — e893a46
+- [x] 2.2 Existing AI and scenes unit tests still pass: `npx vitest run tests/ai-services.test.ts tests/scenes.test.ts` — e893a46
+- [x] 2.3 Lint passes: `npm run lint` — e893a46
+- [x] 2.4 Typecheck passes: `npx astro sync && npx astro check` — e893a46
+- [x] 2.5 Build passes: `npm run build` — e893a46
 
 #### Manual
 
-- [x] 2.6 With a real `OPENROUTER_API_KEY` locally, one scene request returns an image, and `scene_attempts` holds rows sharing `request_id` = the new `scenes.id`, with status and cost filled in
+- [x] 2.6 With a real `OPENROUTER_API_KEY` locally, one scene request returns an image, and `scene_attempts` holds rows sharing `request_id` = the new `scenes.id`, with status and cost filled in — e893a46
 
 ### Phase 3: Progress copy and end-to-end check
 
 #### Automated
 
-- [ ] 3.1 Lint passes: `npm run lint`
-- [ ] 3.2 Typecheck passes: `npx astro sync && npx astro check`
-- [ ] 3.3 Full test suite passes: `npm test`
-- [ ] 3.4 Build passes: `npm run build`
-- [ ] 3.5 Smoke test passes against a local preview: `npm run smoke`
+- [x] 3.1 Lint passes: `npm run lint`
+- [x] 3.2 Typecheck passes: `npx astro sync && npx astro check`
+- [x] 3.3 Full test suite passes: `npm test`
+- [x] 3.4 Build passes: `npm run build`
+- [x] 3.5 Smoke test passes against a local preview: `npm run smoke`
 
 #### Manual
 
-- [ ] 3.6 On `/scenes`, a generation shows the new pending copy, and the retry hint appears after 45 s
-- [ ] 3.7 An accepted scene renders as before (image plus caption)
-- [ ] 3.8 After temporarily setting `MAX_ATTEMPTS_PER_SCENE = 1` locally and generating until a rejection, the "couldn't get an image that keeps your character's look" message shows (revert afterwards)
-- [ ] 3.9 After inserting 60 `scene_attempts` rows for the test user via SQL, the next request shows the daily-limit message and makes no provider call (check that no new row appears)
-- [ ] 3.10 `wrangler tail` / console shows attempt count and cost in error logs for a failed request
+- [x] 3.6 On `/scenes`, a generation shows the new pending copy, and the retry hint appears after 45 s
+- [x] 3.7 An accepted scene renders as before (image plus caption)
+- [x] 3.8 After temporarily setting `MAX_ATTEMPTS_PER_SCENE = 1` locally and generating until a rejection, the "couldn't get an image that keeps your character's look" message shows (revert afterwards)
+- [x] 3.9 After inserting 60 `scene_attempts` rows for the test user via SQL, the next request shows the daily-limit message and makes no provider call (check that no new row appears)
+- [x] 3.10 `wrangler tail` / console shows attempt count and cost in error logs for a failed request

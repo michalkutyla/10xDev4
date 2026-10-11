@@ -3,12 +3,15 @@ import { ChevronDown, CircleAlert, ImageOff, Sparkles, User } from "lucide-react
 import { Button } from "@/components/ui/button";
 import { ServerError } from "@/components/auth/ServerError";
 import { useElapsedSeconds } from "@/components/hooks/useElapsedSeconds";
-import { MAX_SCENE_PROMPT_LENGTH } from "@/lib/scenes-constants";
+import { MAX_ATTEMPTS_PER_SCENE, MAX_SCENE_PROMPT_LENGTH } from "@/lib/scenes-constants";
 import { cn } from "@/lib/utils";
 import type { GeneratedSceneResult } from "@/types";
 
-/** From this many seconds on, the progress region adds a "keep this tab open" note. */
-const SLOW_THRESHOLD_SECONDS = 30;
+/**
+ * From this many seconds on, the progress region explains that a retry may be running.
+ * A single generate+judge attempt typically takes about 19 s, so 45 s means we are likely past the first one.
+ */
+const SLOW_THRESHOLD_SECONDS = 45;
 
 const NETWORK_ERROR_MESSAGE = "Could not reach the server. Check your connection and try again.";
 const UNEXPECTED_ERROR_MESSAGE = "Something went wrong. Please try again.";
@@ -203,10 +206,14 @@ export default function SceneGenerator({ characterNames }: Props) {
             <span className="mt-0.5 size-5 shrink-0 animate-spin rounded-full border-2 border-white/30 border-t-white" />
             <div className="space-y-1">
               <p className="text-white">
-                Generating your scene… <span className="inline-block min-w-[3ch] tabular-nums">{elapsed}</span>s
+                Generating and checking your scene…{" "}
+                <span className="inline-block min-w-[3ch] tabular-nums">{elapsed}</span>s
               </p>
               {elapsed >= SLOW_THRESHOLD_SECONDS ? (
-                <p className="text-blue-100/60">This is taking longer than usual — please keep this tab open.</p>
+                <p className="text-blue-100/60">
+                  Still working — if the first image didn&apos;t match your character, we&apos;re trying again (up to{" "}
+                  {MAX_ATTEMPTS_PER_SCENE} times). Please keep this tab open.
+                </p>
               ) : null}
             </div>
           </div>
