@@ -14,6 +14,9 @@ export class AiProviderError extends Error {
   readonly kind: AiErrorKind;
   /** HTTP status of the provider response, when there was one. */
   readonly status: number | undefined;
+  /** Set by the scene loop when it rethrows: attempts used and their summed cost, for logging. */
+  attempts?: number;
+  totalCostUsd?: number | null;
 
   constructor(kind: AiErrorKind, message: string, status?: number) {
     super(message);

@@ -190,6 +190,7 @@ describe("runVerifiedGeneration", () => {
 
     expect(error).toBeInstanceOf(AiProviderError);
     expect((error as AiProviderError).kind).toBe("timeout");
+    expect(error).toMatchObject({ attempts: 3, totalCostUsd: null });
     expect(rows.map((row) => row.status)).toEqual(["failed", "failed", "failed"]);
     expect(generateMock).toHaveBeenCalledTimes(3);
   });
@@ -214,6 +215,8 @@ describe("runVerifiedGeneration", () => {
       const error = await runVerifiedGeneration(deps, INPUT).catch((caught: unknown) => caught);
 
       expect((error as AiProviderError).kind).toBe(kind);
+      expect((error as AiProviderError).attempts).toBe(1);
+      expect((error as AiProviderError).totalCostUsd).toBeCloseTo(0.04);
       expect(rows).toHaveLength(1);
       expect(rows[0]?.finish).toMatchObject({ status: "failed", errorKind: kind, judgeModel: JUDGE_MODEL });
       expect(rows[0]?.finish?.costUsd).toBeCloseTo(0.04);

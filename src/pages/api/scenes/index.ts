@@ -125,7 +125,13 @@ export const POST: APIRoute = async (context) => {
   } catch (error) {
     if (error instanceof AiProviderError) {
       const mapped = PROVIDER_ERRORS[error.kind];
-      logError({ kind: error.kind, status: error.status, message: error.message });
+      logError({
+        kind: error.kind,
+        status: error.status,
+        message: error.message,
+        attempts: error.attempts,
+        totalCostUsd: error.totalCostUsd,
+      });
       return errorResponse(mapped.status, mapped.kind, mapped.message);
     }
     logError({ kind: "internal", message: error instanceof Error ? error.message : String(error) });

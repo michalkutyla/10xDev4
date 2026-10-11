@@ -95,6 +95,13 @@ export async function runVerifiedGeneration(
     totalCostUsd: sumKnownCosts(costs),
   });
 
+  // A rethrown provider error carries the attempts used and their cost, so the route can log them.
+  const withLoopStats = (error: AiProviderError): AiProviderError => {
+    error.attempts = attempts;
+    error.totalCostUsd = sumKnownCosts(costs);
+    return error;
+  };
+
   // A failed finish update is logged and does not change the outcome: the row stays `pending` but still counts.
   const finish = async (attemptId: string, outcome: AttemptFinish) => {
     try {
@@ -174,8 +181,11 @@ export async function runVerifiedGeneration(
         costUsd: generateCost,
         errorKind,
       });
-      if (!(error instanceof AiProviderError) || FATAL_PROVIDER_ERRORS.includes(error.kind)) {
+      if (!(error instanceof AiProviderError)) {
         throw error;
+      }
+      if (FATAL_PROVIDER_ERRORS.includes(error.kind)) {
+        throw withLoopStats(error);
       }
       lastFailure = error;
     }
@@ -185,7 +195,7 @@ export async function runVerifiedGeneration(
     return result("no_matching_result");
   }
   if (lastFailure instanceof AiProviderError) {
-    throw lastFailure;
+    throw withLoopStats(lastFailure);
   }
   return result("unsupported_image");
 }
