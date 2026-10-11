@@ -338,28 +338,28 @@ Make the waiting state honest about verification and retries. Then verify the wh
 
 #### Automated
 
-- [x] 1.1 Migration applies cleanly: `npx supabase db reset`
-- [x] 1.2 Isolation tests pass, including the new `table scene_attempts` cases: `npx vitest run tests/isolation.test.ts`
-- [x] 1.3 Lint passes: `npm run lint`
-- [x] 1.4 Typecheck passes: `npx astro sync && npx astro check`
+- [x] 1.1 Migration applies cleanly: `npx supabase db reset` — 011bf9b
+- [x] 1.2 Isolation tests pass, including the new `table scene_attempts` cases: `npx vitest run tests/isolation.test.ts` — 011bf9b
+- [x] 1.3 Lint passes: `npm run lint` — 011bf9b
+- [x] 1.4 Typecheck passes: `npx astro sync && npx astro check` — 011bf9b
 
 #### Manual
 
-- [x] 1.5 In Supabase Studio, `scene_attempts` shows RLS enabled with exactly three policies (select, insert, update) and no delete policy
+- [x] 1.5 In Supabase Studio, `scene_attempts` shows RLS enabled with exactly three policies (select, insert, update) and no delete policy — 011bf9b
 
 ### Phase 2: Judge-verified generation loop
 
 #### Automated
 
-- [ ] 2.1 Loop unit tests pass: `npx vitest run tests/scene-attempts.test.ts`
-- [ ] 2.2 Existing AI and scenes unit tests still pass: `npx vitest run tests/ai-services.test.ts tests/scenes.test.ts`
-- [ ] 2.3 Lint passes: `npm run lint`
-- [ ] 2.4 Typecheck passes: `npx astro sync && npx astro check`
-- [ ] 2.5 Build passes: `npm run build`
+- [x] 2.1 Loop unit tests pass: `npx vitest run tests/scene-attempts.test.ts`
+- [x] 2.2 Existing AI and scenes unit tests still pass: `npx vitest run tests/ai-services.test.ts tests/scenes.test.ts`
+- [x] 2.3 Lint passes: `npm run lint`
+- [x] 2.4 Typecheck passes: `npx astro sync && npx astro check`
+- [x] 2.5 Build passes: `npm run build`
 
 #### Manual
 
-- [ ] 2.6 With a real `OPENROUTER_API_KEY` locally, one scene request returns an image, and `scene_attempts` holds rows sharing `request_id` = the new `scenes.id`, with status and cost filled in
+- [x] 2.6 With a real `OPENROUTER_API_KEY` locally, one scene request returns an image, and `scene_attempts` holds rows sharing `request_id` = the new `scenes.id`, with status and cost filled in
 
 ### Phase 3: Progress copy and end-to-end check
 

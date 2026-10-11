@@ -31,7 +31,10 @@ const FEATURE_DESCRIPTIONS: Record<JudgeFeature, string> = {
   eyes: "eye shape and colour",
   skin: "skin / fur colour",
   outfit: "outfit and its colours",
-  accessories: "signature accessories (glasses, hat, jewellery, bag, ...)",
+  accessories:
+    "signature accessories WORN as part of the character's identity (glasses, hat, jewellery, scarf, badge, ...); " +
+    "objects the character holds, carries or interacts with (toys, tools, food, props) are NOT accessories, so " +
+    "holding a different object or nothing is not a mismatch",
   proportions: "body proportions",
 };
 
@@ -39,6 +42,7 @@ const INSTRUCTION = [
   "The first image above is Image 1 (REFERENCE). The second image above is Image 2 (CANDIDATE).",
   "Decide, feature by feature, whether the character in Image 2 (CANDIDATE) has the same appearance as the character in Image 1 (REFERENCE).",
   "Ignore pose, facial expression, background, lighting and composition: they are expected to differ.",
+  "Also ignore objects the character holds or interacts with in either image: the scene decides those, they are not part of the character's appearance.",
   "For each feature answer `match`, `mismatch`, or `not_visible` (the feature cannot be seen in the candidate), with a short evidence sentence:",
   ...JUDGE_FEATURES.map((feature) => `- ${feature}: ${FEATURE_DESCRIPTIONS[feature]}`),
   "Finish with a one-sentence summary.",

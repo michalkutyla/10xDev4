@@ -7,20 +7,15 @@ import { z } from "zod";
 
 import { MAX_NAME_LENGTH } from "../characters-constants";
 import { MAX_SCENE_PROMPT_LENGTH } from "../scenes-constants";
-import { generateScene } from "./ai/imageGenerator";
+import { DEFAULT_GENERATOR_MODEL, generateScene } from "./ai/imageGenerator";
+import { judgeScene } from "./ai/judge";
+import { extensionForMediaType, runVerifiedGeneration, type AttemptStore } from "./sceneAttempts";
 import type { GeneratedSceneResult } from "../../types";
 
-export { MAX_SCENE_PROMPT_LENGTH };
+export { MAX_SCENE_PROMPT_LENGTH, extensionForMediaType };
 
 const IMAGES_BUCKET = "images";
 const SIGNED_URL_TTL_SECONDS = 3600;
-
-/** Media types the `images` bucket accepts, with the file extension used for each. */
-const EXTENSION_BY_MEDIA_TYPE: Record<string, string> = {
-  "image/png": "png",
-  "image/jpeg": "jpg",
-  "image/webp": "webp",
-};
 
 const MEDIA_TYPE_BY_EXTENSION: Record<string, string> = {
   png: "image/png",
@@ -47,10 +42,25 @@ export const generateSceneSchema = z.object({
 export type GenerateSceneRequest = z.infer<typeof generateSceneSchema>;
 
 export type GenerateSceneErrorKind =
-  "character_not_found" | "reference_missing" | "unsupported_image" | "upload_failed" | "db_failed";
+  | "character_not_found"
+  | "reference_missing"
+  | "unsupported_image"
+  | "upload_failed"
+  | "db_failed"
+  | "no_matching_result"
+  | "daily_limit";
 
 export type GenerateSceneOutcome =
-  { ok: true; scene: GeneratedSceneResult } | { ok: false; kind: GenerateSceneErrorKind; message: string };
+  | { ok: true; scene: GeneratedSceneResult }
+  | {
+      ok: false;
+      kind: GenerateSceneErrorKind;
+      message: string;
+      /** Generate+judge attempts used by this request; absent when the loop never ran. */
+      attempts?: number;
+      /** Sum of the known attempt costs in USD; absent when the loop never ran. */
+      totalCostUsd?: number | null;
+    };
 
 interface CharacterLookupRow {
   id: string;
@@ -72,12 +82,6 @@ export function escapeLikePattern(value: string): string {
   return value.replace(/[\\%_]/g, (char) => `\\${char}`);
 }
 
-/** File extension for a supported image media type (`png`, `jpg`, `webp`), or `null` for anything else. */
-export function extensionForMediaType(mediaType: string): string | null {
-  const normalized = mediaType.split(";")[0]?.trim().toLowerCase() ?? "";
-  return EXTENSION_BY_MEDIA_TYPE[normalized] ?? null;
-}
-
 /** Media type of a downloaded reference: the blob's type when supported, else derived from the path's extension. */
 function referenceMediaType(blobType: string, path: string): string | null {
   if (extensionForMediaType(blobType) !== null) {
@@ -87,11 +91,54 @@ function referenceMediaType(blobType: string, path: string): string | null {
   return MEDIA_TYPE_BY_EXTENSION[extension] ?? null;
 }
 
+/** `scene_attempts` store under the user's RLS session (owner_id defaults to `auth.uid()`). */
+function supabaseAttemptStore(supabase: SupabaseClient): AttemptStore {
+  return {
+    async countSince(since) {
+      const { count, error } = await supabase
+        .from("scene_attempts")
+        .select("id", { count: "exact", head: true })
+        .gte("created_at", since.toISOString());
+      if (error) {
+        throw new Error(`Failed to count scene attempts: ${error.message}`);
+      }
+      return count ?? 0;
+    },
+    async start({ requestId, attemptNumber, generatorModel }) {
+      const { data, error } = await supabase
+        .from("scene_attempts")
+        .insert({ request_id: requestId, attempt_number: attemptNumber, generator_model: generatorModel })
+        .select("id")
+        .single<{ id: string }>();
+      if (error) {
+        throw new Error(`Failed to insert scene attempt: ${error.message}`);
+      }
+      return data.id;
+    },
+    async finish(attemptId, { status, judgeModel, costUsd, reasons, errorKind }) {
+      const { error } = await supabase
+        .from("scene_attempts")
+        .update({
+          status,
+          judge_model: judgeModel ?? null,
+          cost_usd: costUsd,
+          reasons: reasons ?? null,
+          error_kind: errorKind ?? null,
+          finished_at: new Date().toISOString(),
+        })
+        .eq("id", attemptId);
+      if (error) {
+        throw new Error(`Failed to finish scene attempt: ${error.message}`);
+      }
+    },
+  };
+}
+
 /**
  * Turns `(characterName, scenePrompt)` into a saved scene for the current user.
- * Order: look up the character, download its reference, generate, upload the image, insert the row.
- * If the insert fails the uploaded file is removed again, so a scene row never points at a missing file.
- * Provider failures propagate as `AiProviderError`; the caller maps them.
+ * Order: look up the character, download its reference, run the judge-verified generation loop, upload the
+ * accepted image, insert the row. If the insert fails the uploaded file is removed again, so a scene row never
+ * points at a missing file. Aborting provider failures propagate as `AiProviderError`; the caller maps them.
  */
 export async function generateSceneForCharacter(
   supabase: SupabaseClient,
@@ -129,28 +176,49 @@ export async function generateSceneForCharacter(
   }
   const reference = { bytes: new Uint8Array(await blob.arrayBuffer()), mediaType: referenceType };
 
-  // 3. Generate (AiProviderError propagates).
-  const image = await generateScene({ reference, scenePrompt: input.scenePrompt, apiKey });
+  // 3. Judge-verified generation; the scene id doubles as the attempts' `request_id` (AiProviderError propagates).
+  const sceneId = crypto.randomUUID();
+  const generation = await runVerifiedGeneration(
+    {
+      generate: (ref, scenePrompt) =>
+        generateScene({ reference: ref, scenePrompt, model: DEFAULT_GENERATOR_MODEL, apiKey }),
+      judge: (ref, candidate) => judgeScene({ reference: ref, candidate, apiKey }),
+      attempts: supabaseAttemptStore(supabase),
+      now: () => new Date(),
+    },
+    { requestId: sceneId, reference, scenePrompt: input.scenePrompt, generatorModel: DEFAULT_GENERATOR_MODEL },
+  );
+  if (!generation.ok) {
+    return {
+      ok: false,
+      kind: generation.kind,
+      message: `Verified generation ended with ${generation.kind}`,
+      attempts: generation.attempts,
+      totalCostUsd: generation.totalCostUsd,
+    };
+  }
+  const { image, attempts, totalCostUsd } = generation;
 
-  // 4. Only types the bucket accepts.
+  // 4. The loop only accepts types the bucket takes.
   const extension = extensionForMediaType(image.mediaType);
   if (!extension) {
     return {
       ok: false,
       kind: "unsupported_image",
       message: `Generated image has an unsupported media type: ${image.mediaType}`,
+      attempts,
+      totalCostUsd,
     };
   }
   const contentType = MEDIA_TYPE_BY_EXTENSION[extension] ?? image.mediaType;
 
   // 5. Upload first.
-  const sceneId = crypto.randomUUID();
   const imagePath = `${userId}/scenes/${sceneId}.${extension}`;
   const { error: uploadError } = await supabase.storage
     .from(IMAGES_BUCKET)
     .upload(imagePath, image.bytes, { contentType });
   if (uploadError) {
-    return { ok: false, kind: "upload_failed", message: uploadError.message };
+    return { ok: false, kind: "upload_failed", message: uploadError.message, attempts, totalCostUsd };
   }
 
   // 6. Then the row; on failure remove the file again.
@@ -162,7 +230,7 @@ export async function generateSceneForCharacter(
       prompt: input.scenePrompt,
       image_path: imagePath,
       model: image.model,
-      cost_usd: image.costUsd,
+      cost_usd: totalCostUsd,
     })
     .select("id, prompt, created_at")
     .single<SceneRow>();
@@ -177,7 +245,7 @@ export async function generateSceneForCharacter(
         message: removeError.message,
       });
     }
-    return { ok: false, kind: "db_failed", message: insertError.message };
+    return { ok: false, kind: "db_failed", message: insertError.message, attempts, totalCostUsd };
   }
 
   // 7. Signed URL; a signing failure does not undo the saved scene.

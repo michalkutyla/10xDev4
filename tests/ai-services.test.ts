@@ -220,6 +220,9 @@ describe("judgeScene", () => {
     expect(content[1]?.image_url?.url).toBe(CANDIDATE_DATA_URL);
     expect(content[2]?.text).toContain("Image 1 (REFERENCE)");
     expect(content[2]?.text).toContain("Image 2 (CANDIDATE)");
+    // Held objects are scene props, not accessories (S-03: a held duck toy caused false rejects).
+    expect(content[2]?.text).toMatch(/accessories: signature accessories WORN/);
+    expect(content[2]?.text).toContain("ignore objects the character holds");
 
     expect(body.response_format.type).toBe("json_schema");
     expect(body.response_format.json_schema.strict).toBe(true);

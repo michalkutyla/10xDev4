@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { createClient } from "@/lib/supabase";
 import { AiProviderError, type AiErrorKind } from "@/lib/services/ai/openrouter";
+import { MAX_ATTEMPTS_PER_SCENE } from "@/lib/scenes-constants";
 import { generateSceneForCharacter, generateSceneSchema, type GenerateSceneErrorKind } from "@/lib/services/scenes";
 import type { GeneratedSceneResult } from "@/types";
 
@@ -41,6 +42,16 @@ const SERVICE_ERRORS: Record<GenerateSceneErrorKind, { status: number; kind: str
   reference_missing: { status: 500, kind: "save_failed", message: SAVE_FAILED_MESSAGE },
   upload_failed: { status: 500, kind: "save_failed", message: SAVE_FAILED_MESSAGE },
   db_failed: { status: 500, kind: "save_failed", message: SAVE_FAILED_MESSAGE },
+  no_matching_result: {
+    status: 422,
+    kind: "no_matching_result",
+    message: `We couldn't get an image that keeps your character's look after ${MAX_ATTEMPTS_PER_SCENE} tries. Try describing the scene differently.`,
+  },
+  daily_limit: {
+    status: 429,
+    kind: "daily_limit",
+    message: "You've reached today's limit of scene attempts. Try again later.",
+  },
 };
 
 function json(body: unknown, status: number): Response {
@@ -61,7 +72,13 @@ export const POST: APIRoute = async (context) => {
     return errorResponse(401, "unauthorized", "Sign in to generate scenes.");
   }
 
-  const logError = (details: { kind: string; status?: number; message: string }) => {
+  const logError = (details: {
+    kind: string;
+    status?: number;
+    message: string;
+    attempts?: number;
+    totalCostUsd?: number | null;
+  }) => {
     // eslint-disable-next-line no-console -- the plan logs errors via console.error (Workers observability)
     console.error("[api/scenes] Scene generation failed", {
       userId: user.id,
@@ -95,7 +112,12 @@ export const POST: APIRoute = async (context) => {
     const result = await generateSceneForCharacter(supabase, user.id, parsed.data, OPENROUTER_API_KEY);
     if (!result.ok) {
       const mapped = SERVICE_ERRORS[result.kind];
-      logError({ kind: result.kind, message: result.message });
+      logError({
+        kind: result.kind,
+        message: result.message,
+        attempts: result.attempts,
+        totalCostUsd: result.totalCostUsd,
+      });
       return errorResponse(mapped.status, mapped.kind, mapped.message);
     }
     const scene: GeneratedSceneResult = result.scene;
