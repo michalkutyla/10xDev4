@@ -1,5 +1,14 @@
-// Scene form limits shared by the server (validation) and the client form.
+// Scene limits shared by the server (validation, attempt caps) and the client copy.
 // Keep this module free of server-only imports so it can be bundled for the browser.
 
 /** Maximum scene prompt length (mirrors `scenes_prompt_check`). */
 export const MAX_SCENE_PROMPT_LENGTH = 1000;
+
+/** Maximum generate+judge attempts for one scene request (counted in `scene_attempts`). */
+export const MAX_ATTEMPTS_PER_SCENE = 3;
+
+/** Maximum generate+judge attempts per account within the rolling daily window. */
+export const DAILY_ATTEMPT_LIMIT = 60;
+
+/** Length of the rolling window for `DAILY_ATTEMPT_LIMIT`, in hours. */
+export const DAILY_ATTEMPT_WINDOW_HOURS = 24;

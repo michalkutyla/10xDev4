@@ -333,6 +333,114 @@ describe("cross-account isolation", () => {
     });
   });
 
+  describe("table scene_attempts", () => {
+    // Deviation from the owner_id template: no delete policy, update limited by column grants to the outcome
+    // columns. Disallowed column updates and deletes fail with 42501 (privilege), not silently (RLS).
+    const GENERATOR_MODEL = "test-generator";
+    let attemptId: string;
+    let attemptCreatedAt: string;
+
+    async function readAttemptAsA() {
+      const { data, error } = await a.client
+        .from("scene_attempts")
+        .select("id, owner_id, status, cost_usd, created_at")
+        .eq("id", attemptId);
+      expect(error).toBeNull();
+      return data;
+    }
+
+    beforeAll(async () => {
+      const { data, error } = await a.client
+        .from("scene_attempts")
+        .insert({ request_id: crypto.randomUUID(), attempt_number: 1, generator_model: GENERATOR_MODEL })
+        .select("id, created_at")
+        .single<{ id: string; created_at: string }>();
+      if (error) throw error;
+      attemptId = data.id;
+      attemptCreatedAt = data.created_at;
+    });
+
+    it("owner A can read its row (positive control)", async () => {
+      expect(await readAttemptAsA()).toEqual([
+        { id: attemptId, owner_id: a.id, status: "pending", cost_usd: null, created_at: attemptCreatedAt },
+      ]);
+    });
+
+    it("B cannot select A's row", async () => {
+      const { data, error } = await b.client.from("scene_attempts").select("id").eq("id", attemptId);
+      expect(error).toBeNull();
+      expect(data).toEqual([]);
+    });
+
+    it("B cannot update A's row", async () => {
+      // `status` is a granted column, so this reaches RLS and is denied silently.
+      const { data, error } = await b.client
+        .from("scene_attempts")
+        .update({ status: "failed" })
+        .eq("id", attemptId)
+        .select();
+      expect(error).toBeNull();
+      expect(data).toEqual([]);
+      const rows = await readAttemptAsA();
+      expect(rows).toHaveLength(1);
+      expect(rows?.[0].owner_id).toBe(a.id);
+      expect(rows?.[0].status).not.toBe("failed");
+    });
+
+    it("B cannot insert a row owned by A", async () => {
+      const { error } = await b.client.from("scene_attempts").insert({
+        owner_id: a.id,
+        request_id: crypto.randomUUID(),
+        attempt_number: 1,
+        generator_model: GENERATOR_MODEL,
+      });
+      expect(error?.code).toBe("42501");
+    });
+
+    it("anonymous user cannot select A's row", async () => {
+      const { data, error } = await anon.from("scene_attempts").select("id").eq("id", attemptId);
+      expect(error).toBeNull();
+      expect(data).toEqual([]);
+      expect(await readAttemptAsA()).toHaveLength(1);
+    });
+
+    it("A can update status and cost_usd on its own row", async () => {
+      const { data, error } = await a.client
+        .from("scene_attempts")
+        .update({ status: "rejected", cost_usd: 0.04 })
+        .eq("id", attemptId)
+        .select("id");
+      expect(error).toBeNull();
+      expect(data).toEqual([{ id: attemptId }]);
+      expect(await readAttemptAsA()).toEqual([
+        { id: attemptId, owner_id: a.id, status: "rejected", cost_usd: 0.04, created_at: attemptCreatedAt },
+      ]);
+    });
+
+    it("A cannot rewrite created_at on its own row (would reset the daily cap)", async () => {
+      const { error } = await a.client
+        .from("scene_attempts")
+        .update({ created_at: "2000-01-01T00:00:00Z" })
+        .eq("id", attemptId);
+      expect(error?.code).toBe("42501");
+      const rows = await readAttemptAsA();
+      expect(rows?.[0].created_at).toBe(attemptCreatedAt);
+    });
+
+    it("A cannot change owner_id on its own row", async () => {
+      const { error } = await a.client.from("scene_attempts").update({ owner_id: b.id }).eq("id", attemptId);
+      expect(error?.code).toBe("42501");
+      const rows = await readAttemptAsA();
+      expect(rows?.[0].owner_id).toBe(a.id);
+    });
+
+    it("A cannot delete its own row", async () => {
+      const { error } = await a.client.from("scene_attempts").delete().eq("id", attemptId);
+      expect(error?.code).toBe("42501");
+      expect(await readAttemptAsA()).toHaveLength(1);
+    });
+  });
+
   describe("storage bucket images", () => {
     it("owner A can download its object (positive control)", async () => {
       await expectADownloads(aPath);
