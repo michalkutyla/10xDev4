@@ -45,7 +45,7 @@ Twórcy komiksowych „dzienników cwaniaczka” generują dziś obrazy w konsum
 | F-02 | #2    | image-provider-spike    | (foundation) wybrany dostawca generacji z referencją i model-sędzia, potwierdzeni jednym wywołaniem z produkcyjnego środowiska | —             | FR-006, FR-007, Guardrails (koszt)                    | done |
 | S-01 | #3    | create-character        | użytkownik tworzy postać z imieniem i jednym obrazem referencyjnym i widzi listę swoich postaci                                | F-01          | FR-001, FR-002, FR-004                                | done |
 | S-02 | #5    | generate-scene-by-name  | użytkownik opisuje scenę po imieniu postaci i dostaje obraz wygenerowany z jej referencją                                      | S-01, F-02    | US-01, FR-006, NFR (postęp)                           | done |
-| S-03 | #6    | judge-verified-scene    | użytkownik dostaje tylko obraz zaakceptowany przez sędziego albo komunikat o wyczerpaniu prób                                  | S-02          | US-01, FR-007, Guardrails (koszt)                     | in-progress |
+| S-03 | #6    | judge-verified-scene    | użytkownik dostaje tylko obraz zaakceptowany przez sędziego albo komunikat o wyczerpaniu prób                                  | S-02          | US-01, FR-007, Guardrails (koszt)                     | done |
 | S-04 | #7    | scene-gallery           | użytkownik przegląda historię/galerię swoich wygenerowanych scen                                                               | S-02          | FR-004                                                | proposed |
 | S-05 | #4    | edit-delete-character   | użytkownik podmienia obraz referencyjny postaci albo usuwa postać                                                              | S-01          | FR-005                                                | proposed |
 
@@ -139,7 +139,7 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Unknowns:**
   - Ile prób na scenę i jaki próg akceptacji sędziego? — Owner: user. Block: no.
 - **Risk:** Domyka główne kryterium sukcesu; limit prób musi być egzekwowany po stronie serwera, inaczej odświeżenie strony resetuje budżet i koszty wymykają się spod kontroli.
-- **Status:** in-progress
+- **Status:** done
 
 ### S-04: Galeria wygenerowanych scen
 
@@ -201,3 +201,4 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **F-02: (foundation) wybrany jest dostawca generacji obrazu przyjmujący obraz referencyjny oraz model-sędzia oceniający zgodność wyglądu; jedno wywołanie każdego z nich działa z produkcyjnego środowiska uruchomieniowego w granicach jego limitów (czas, pamięć), a koszt pojedynczej próby jest znany.** — Archived 2026-10-03 → `context/archive/2026-10-01-image-provider-spike/`. Lesson: —.
 - **S-01: użytkownik tworzy postać z imieniem i dokładnie jednym obrazem referencyjnym wyglądu i widzi listę swoich postaci** — Archived 2026-10-03 → `context/archive/2026-10-03-create-character/`. Lesson: —.
 - **S-02: użytkownik opisuje scenę po imieniu postaci i dostaje obraz wygenerowany z jej automatycznie dociągniętym obrazem referencyjnym, widząc ciągły sygnał postępu** — Archived 2026-10-09 → `context/archive/2026-10-03-generate-scene-by-name/`. Lesson: —.
+- **S-03: użytkownik dostaje tylko obraz zaakceptowany przez model-sędziego (po ewentualnych ponownych próbach), a po wyczerpaniu limitu prób — czytelny komunikat o niepowodzeniu** — Archived 2026-10-11 → `context/archive/2026-10-10-judge-verified-scene/`. Lesson: —.

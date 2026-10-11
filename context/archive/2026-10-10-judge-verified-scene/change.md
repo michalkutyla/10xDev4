@@ -1,10 +1,10 @@
 ---
 change_id: judge-verified-scene
 title: Judge verified scene
-status: impl_reviewed
+status: archived
 created: 2026-10-10
 updated: 2026-10-11
-archived_at: null
+archived_at: 2026-10-11T19:24:48Z
 ---
 
 ## Notes
