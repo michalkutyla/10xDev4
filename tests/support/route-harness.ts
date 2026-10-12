@@ -1,0 +1,282 @@
+// Shared harness for route-level integration tests of `POST /api/scenes`: real route, real services, real
+// local Supabase (RLS + storage policies), with OpenRouter stubbed at the `fetch` edge only.
+// Runs against LOCAL Supabase only (see guard below). Every test should use fresh accounts: attempt rows cannot
+// be deleted by design, so state from one test would leak into the daily count of the next.
+//
+// Session seam: each account signs up through an `@supabase/ssr` server client backed by an in-memory cookie
+// jar; the jar is sent as the request's `Cookie` header, so `src/lib/supabase.ts` runs unmodified.
+
+import { createServerClient, type CookieOptions } from "@supabase/ssr";
+import type { SupabaseClient, User } from "@supabase/supabase-js";
+import type { APIContext } from "astro";
+import { onTestFinished, vi } from "vitest";
+
+import { JUDGE_FEATURES } from "../../src/lib/services/ai/judge";
+import { OPENROUTER_BASE_URL } from "../../src/lib/services/ai/openrouter";
+import { POST } from "../../src/pages/api/scenes/index";
+import type { JudgeFeature } from "../../src/types";
+
+const SUPABASE_URL = process.env.SUPABASE_URL;
+const SUPABASE_KEY = process.env.SUPABASE_KEY;
+
+if (!SUPABASE_URL || !SUPABASE_KEY) {
+  throw new Error("SUPABASE_URL and SUPABASE_KEY must be set (e.g. in .env) to run the route tests.");
+}
+const { hostname } = new URL(SUPABASE_URL);
+if (hostname !== "127.0.0.1" && hostname !== "localhost") {
+  throw new Error(`Route tests only run against local Supabase, refusing host "${hostname}".`);
+}
+const supabaseUrl = SUPABASE_URL;
+const supabaseKey = SUPABASE_KEY;
+
+const BUCKET = "images";
+const PASSWORD = "Route-Test-Passw0rd!";
+
+// A valid 1x1 transparent PNG (the bucket only accepts image MIME types); used as reference and as generated image.
+export const PNG_BASE64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+const PNG_BYTES = Uint8Array.from(atob(PNG_BASE64), (char) => char.charCodeAt(0));
+
+// --- Accounts and fixtures -------------------------------------------------------------------------------------
+
+interface JarCookie {
+  name: string;
+  value: string;
+  options?: CookieOptions;
+}
+
+export interface Account {
+  id: string;
+  /** Authenticated client (the SSR client that signed up); use it for fixtures and read-backs. */
+  client: SupabaseClient;
+  /** The session cookies as a `Cookie` request header, as a browser would send them. */
+  cookieHeader: string;
+}
+
+export async function createAccount(label: string): Promise<Account> {
+  let jar: JarCookie[] = [];
+  const client = createServerClient(supabaseUrl, supabaseKey, {
+    cookies: {
+      getAll: () => jar.map(({ name, value }) => ({ name, value })),
+      setAll: (cookiesToSet) => {
+        // `setAll` gets the full set of auth cookies; an empty value (or max-age 0) means "delete".
+        const next = new Map(jar.map((cookie) => [cookie.name, cookie]));
+        for (const cookie of cookiesToSet) {
+          if (cookie.value === "" || cookie.options.maxAge === 0) next.delete(cookie.name);
+          else next.set(cookie.name, cookie);
+        }
+        jar = [...next.values()];
+      },
+    },
+  });
+
+  const email = `route-${label}-${Date.now()}-${crypto.randomUUID().slice(0, 8)}@example.com`;
+  const { data, error } = await client.auth.signUp({ email, password: PASSWORD });
+  if (error) throw error;
+  if (!data.user || !data.session) {
+    throw new Error("signUp returned no session - disable email confirmation in local Supabase.");
+  }
+  if (jar.length === 0) {
+    throw new Error("signUp wrote no session cookies to the jar.");
+  }
+
+  // `parseCookieHeader` (used by `src/lib/supabase.ts`) URI-decodes values, so encode them here.
+  const cookieHeader = jar.map(({ name, value }) => `${name}=${encodeURIComponent(value)}`).join("; ");
+  return { id: data.user.id, client, cookieHeader };
+}
+
+/** Uploads a PNG reference to `<uid>/references/<uuid>.png` and inserts a `characters` row pointing at it. */
+export async function createCharacter(account: Account, name: string): Promise<{ id: string; name: string }> {
+  const imagePath = `${account.id}/references/${crypto.randomUUID()}.png`;
+  const { error: uploadError } = await account.client.storage
+    .from(BUCKET)
+    .upload(imagePath, PNG_BYTES, { contentType: "image/png" });
+  if (uploadError) throw uploadError;
+
+  const { data, error } = await account.client
+    .from("characters")
+    .insert({ name, image_path: imagePath })
+    .select("id, name")
+    .single<{ id: string; name: string }>();
+  if (error) throw error;
+  return data;
+}
+
+/**
+ * Inserts `count` finished `scene_attempts` rows through the user's own session (insert is allowed; only update
+ * and delete are revoked). `createdAt` backdates them, e.g. to place them outside the daily window.
+ */
+export async function seedAttempts(account: Account, count: number, createdAt?: Date): Promise<void> {
+  const requestId = crypto.randomUUID();
+  const rows = Array.from({ length: count }, (_, index) => ({
+    request_id: requestId,
+    attempt_number: index + 1,
+    generator_model: "seed/fixture",
+    status: "rejected",
+    ...(createdAt ? { created_at: createdAt.toISOString() } : {}),
+  }));
+  const { error } = await account.client.from("scene_attempts").insert(rows);
+  if (error) throw error;
+}
+
+// --- OpenRouter stub -------------------------------------------------------------------------------------------
+
+/** One generate (`POST /images`) response: an accepted PNG, or an HTTP error status (e.g. 500, 429). */
+export type GenerateOutcome = "image" | { status: number };
+/** One judge (`POST /chat/completions`) verdict: all features match, or a critical `outfit` mismatch. */
+export type JudgeOutcome = "accept" | "reject";
+
+export interface OpenRouterScript {
+  /** Fixed outcome, or one per call (`call` is 1-based). Default: `"image"`. */
+  generate?: GenerateOutcome | ((call: number) => GenerateOutcome);
+  /** Fixed verdict, or one per call (`call` is 1-based). Default: `"accept"`. */
+  judge?: JudgeOutcome | ((call: number) => JudgeOutcome);
+  /** Delay before each generate response, to keep concurrent requests overlapping. */
+  generateDelayMs?: number;
+}
+
+export interface OpenRouterCalls {
+  generateCalls: number;
+  judgeCalls: number;
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+function judgeContent(outcome: JudgeOutcome) {
+  const mismatch: JudgeFeature | null = outcome === "reject" ? "outfit" : null;
+  return {
+    checks: Object.fromEntries(
+      JUDGE_FEATURES.map((feature) => [
+        feature,
+        feature === mismatch
+          ? { result: "mismatch", evidence: "different outfit" }
+          : { result: "match", evidence: "same" },
+      ]),
+    ),
+    summary: outcome === "reject" ? "Outfit differs." : "Same character.",
+  };
+}
+
+function requestUrl(input: RequestInfo | URL): string {
+  if (typeof input === "string") return input;
+  if (input instanceof URL) return input.href;
+  return input.url;
+}
+
+/**
+ * Replaces the global `fetch`: OpenRouter URLs get scripted responses and are counted by endpoint; every other URL
+ * (Supabase auth, PostgREST, storage) goes to the real `fetch`. Any other OpenRouter URL (e.g. the
+ * `GET /generation` cost lookup) fails the current test. Call inside a test; undo with `vi.unstubAllGlobals()`.
+ */
+export function stubOpenRouter(script: OpenRouterScript = {}): OpenRouterCalls {
+  const realFetch = globalThis.fetch;
+  const calls: OpenRouterCalls = { generateCalls: 0, judgeCalls: 0 };
+  const unexpected: string[] = [];
+
+  onTestFinished(() => {
+    if (unexpected.length > 0) {
+      throw new Error(`Unexpected OpenRouter calls: ${unexpected.join(", ")}`);
+    }
+  });
+
+  const stub = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = requestUrl(input);
+    if (!url.startsWith("https://openrouter.ai/")) {
+      return realFetch(input, init);
+    }
+    const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+
+    if (method === "POST" && url === `${OPENROUTER_BASE_URL}/images`) {
+      calls.generateCalls++;
+      const call = calls.generateCalls;
+      if (script.generateDelayMs) {
+        await new Promise((resolve) => setTimeout(resolve, script.generateDelayMs));
+      }
+      const outcome = typeof script.generate === "function" ? script.generate(call) : (script.generate ?? "image");
+      if (outcome !== "image") {
+        return jsonResponse({ error: { message: `stubbed HTTP ${outcome.status}` } }, outcome.status);
+      }
+      return jsonResponse({
+        id: `gen-image-${call}`,
+        data: [{ b64_json: PNG_BASE64, media_type: "image/png" }],
+        usage: { cost: 0.01 },
+      });
+    }
+
+    if (method === "POST" && url === `${OPENROUTER_BASE_URL}/chat/completions`) {
+      calls.judgeCalls++;
+      const call = calls.judgeCalls;
+      const outcome = typeof script.judge === "function" ? script.judge(call) : (script.judge ?? "accept");
+      return jsonResponse({
+        id: `gen-judge-${call}`,
+        choices: [
+          { finish_reason: "stop", message: { role: "assistant", content: JSON.stringify(judgeContent(outcome)) } },
+        ],
+        usage: { cost: 0.004 },
+      });
+    }
+
+    unexpected.push(`${method} ${url}`);
+    return jsonResponse({ error: { message: "unexpected OpenRouter call in test" } }, 500);
+  };
+
+  vi.stubGlobal("fetch", vi.fn<typeof fetch>(stub));
+  return calls;
+}
+
+// --- Route caller ----------------------------------------------------------------------------------------------
+
+export interface RouteResult {
+  status: number;
+  body: Record<string, unknown>;
+}
+
+/**
+ * Calls the real exported `POST` of `/api/scenes`. The middleware does not run, so `locals.user` is set here from
+ * the account (the route reads only its nullness and `id`); `null` means an anonymous request.
+ */
+export async function callScenesRoute(account: Account | null, body: unknown): Promise<RouteResult> {
+  const headers = new Headers({ "Content-Type": "application/json" });
+  if (account) headers.set("Cookie", account.cookieHeader);
+  const request = new Request("http://localhost/api/scenes", {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body),
+  });
+  const context = {
+    request,
+    locals: { user: account ? ({ id: account.id } as User) : null },
+    cookies: { set: () => undefined },
+  } as unknown as APIContext;
+
+  const response = await POST(context);
+  return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+}
+
+// --- Read-backs ------------------------------------------------------------------------------------------------
+
+export async function countScenes(account: Account): Promise<number> {
+  const { count, error } = await account.client.from("scenes").select("id", { count: "exact", head: true });
+  if (error) throw error;
+  return count ?? 0;
+}
+
+/** File names under `<uid>/scenes/` in the `images` bucket. */
+export async function listSceneFiles(account: Account): Promise<string[]> {
+  const { data, error } = await account.client.storage.from(BUCKET).list(`${account.id}/scenes`);
+  if (error) throw error;
+  return data.map((file) => file.name);
+}
+
+/** The account's `scene_attempts` rows, oldest first. */
+export async function listAttempts(account: Account): Promise<{ status: string; created_at: string }[]> {
+  const { data, error } = await account.client
+    .from("scene_attempts")
+    .select("status, created_at")
+    .order("created_at", { ascending: true })
+    .overrideTypes<{ status: string; created_at: string }[], { merge: false }>();
+  if (error) throw error;
+  return data;
+}
