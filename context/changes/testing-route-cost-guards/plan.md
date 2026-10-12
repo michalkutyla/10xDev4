@@ -332,27 +332,27 @@ Not applicable. No schema or data changes.
 
 #### Automated
 
-- [x] 1.1 Route integration positive control passes: `npx vitest run tests/scenes-route.test.ts` (local Supabase running, migrations applied)
-- [x] 1.2 Existing suites still pass: `npm test`
-- [x] 1.3 Lint passes: `npm run lint`
-- [x] 1.4 Typecheck passes: `npx astro sync && npx astro check`
+- [x] 1.1 Route integration positive control passes: `npx vitest run tests/scenes-route.test.ts` (local Supabase running, migrations applied) — 241e38d
+- [x] 1.2 Existing suites still pass: `npm test` — 241e38d
+- [x] 1.3 Lint passes: `npm run lint` — 241e38d
+- [x] 1.4 Typecheck passes: `npx astro sync && npx astro check` — 241e38d
 
 #### Manual
 
-- [x] 1.5 Temporarily making the stub swallow all URLs (no forwarding) makes the positive control fail; revert
+- [x] 1.5 Temporarily making the stub swallow all URLs (no forwarding) makes the positive control fail; revert — 241e38d
 
 ### Phase 2: Budget and exhaustion guards (#1, #2)
 
 #### Automated
 
-- [ ] 2.1 Budget and exhaustion tests pass: `npx vitest run tests/scenes-route.test.ts`
-- [ ] 2.2 Full suite passes: `npm test`
-- [ ] 2.3 Lint passes: `npm run lint`
+- [x] 2.1 Budget and exhaustion tests pass: `npx vitest run tests/scenes-route.test.ts`
+- [x] 2.2 Full suite passes: `npm test`
+- [x] 2.3 Lint passes: `npm run lint`
 
 #### Manual
 
-- [ ] 2.4 Mutation check: `>=` → `>` at `sceneAttempts.ts:125` fails the at-limit and boundary tests; revert
-- [ ] 2.5 Mutation check: upload before the verdict fails the exhaustion test on row/file assertions; revert
+- [x] 2.4 Mutation check: `>=` → `>` at `sceneAttempts.ts:125` fails the at-limit and boundary tests; revert
+- [x] 2.5 Mutation check: upload before the verdict fails the exhaustion test on row/file assertions; revert
 
 ### Phase 3: Concurrency bound (#4)
 
