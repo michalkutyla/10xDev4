@@ -194,4 +194,39 @@ describe("POST /api/scenes (route integration)", () => {
       expect(await attemptStatuses(account)).toEqual(Array(MAX_ATTEMPTS_PER_SCENE).fill("rejected"));
     });
   });
+
+  // #4: count-then-insert is not atomic, so parallel requests CAN overshoot the daily cap. That race is an accepted
+  // product decision: "No concurrency lock. Parallel tabs can overshoot the daily cap by up to the number of
+  // in-flight attempts. This is accepted." (context/archive/2026-10-10-judge-verified-scene/plan.md:44).
+  // Do not tighten this to "rows <= limit" without a product change that makes the cap atomic.
+  // Bound (research.md #4): every round-1 count is >= limit - 1, so each request inserts at most one row; a request
+  // that inserted counts its own row in round 2 and stops. Hence limit <= rows <= limit - 1 + N in every
+  // interleaving (the first committed insert followed a count that saw limit - 1).
+  describe("concurrent requests (accepted overshoot bound)", () => {
+    it("concurrent requests at limit - 1 overshoot by at most N - 1, never 3N", async () => {
+      // Regression: each request using up to MAX_ATTEMPTS_PER_SCENE attempts past the limit, or the per-round
+      // re-check removed (only checked on round 1).
+      const requests = 5;
+      const seeded = DAILY_ATTEMPT_LIMIT - 1;
+      const account = await accountWithCharacter("concurrent");
+      await seedAttempts(account, seeded);
+      // The generate delay keeps the requests in flight together, so their counts and inserts overlap.
+      const calls = stubOpenRouter({ generate: "image", judge: "reject", generateDelayMs: 50 });
+
+      const responses = await Promise.all(Array.from({ length: requests }, () => generateSceneFor(account)));
+
+      const rows = (await listAttempts(account)).length;
+      expect(rows).toBeGreaterThanOrEqual(DAILY_ATTEMPT_LIMIT);
+      expect(rows).toBeLessThanOrEqual(seeded + requests);
+      // Every new row is followed by exactly one generate call; the stub always returns a valid image, so every
+      // generate is also judged (rejected). Both relations hold in every interleaving.
+      expect(calls.generateCalls).toBe(rows - seeded);
+      expect(calls.judgeCalls).toBe(calls.generateCalls);
+      for (const { status, body } of responses) {
+        expect(status).toBe(429);
+        expect(body.error).toMatchObject({ kind: "daily_limit" });
+      }
+      expect(await countScenes(account)).toBe(0);
+    });
+  });
 });

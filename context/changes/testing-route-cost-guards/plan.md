@@ -345,25 +345,25 @@ Not applicable. No schema or data changes.
 
 #### Automated
 
-- [x] 2.1 Budget and exhaustion tests pass: `npx vitest run tests/scenes-route.test.ts`
-- [x] 2.2 Full suite passes: `npm test`
-- [x] 2.3 Lint passes: `npm run lint`
+- [x] 2.1 Budget and exhaustion tests pass: `npx vitest run tests/scenes-route.test.ts` — 9d8b8ba
+- [x] 2.2 Full suite passes: `npm test` — 9d8b8ba
+- [x] 2.3 Lint passes: `npm run lint` — 9d8b8ba
 
 #### Manual
 
-- [x] 2.4 Mutation check: `>=` → `>` at `sceneAttempts.ts:125` fails the at-limit and boundary tests; revert
-- [x] 2.5 Mutation check: upload before the verdict fails the exhaustion test on row/file assertions; revert
+- [x] 2.4 Mutation check: `>=` → `>` at `sceneAttempts.ts:125` fails the at-limit and boundary tests; revert — 9d8b8ba
+- [x] 2.5 Mutation check: upload before the verdict fails the exhaustion test on row/file assertions; revert — 9d8b8ba
 
 ### Phase 3: Concurrency bound (#4)
 
 #### Automated
 
-- [ ] 3.1 Concurrency test passes 5 consecutive runs
-- [ ] 3.2 Full suite passes: `npm test`
+- [x] 3.1 Concurrency test passes 5 consecutive runs
+- [x] 3.2 Full suite passes: `npm test`
 
 #### Manual
 
-- [ ] 3.3 Mutation check: daily-cap check only on round 1 fails the bound assertion; revert
+- [x] 3.3 Mutation check: daily-cap check only on round 1 fails the bound assertion; revert
 
 ### Phase 4: Stale-image fix in SceneGenerator (#2 UI)
 
