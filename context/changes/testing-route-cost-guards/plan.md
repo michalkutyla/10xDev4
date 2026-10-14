@@ -381,9 +381,9 @@ Not applicable. No schema or data changes.
 
 #### Automated
 
-- [x] 5.1 No TBD left in §6.2
-- [x] 5.2 Full suite passes: `npm test`
+- [x] 5.1 No TBD left in §6.2 — f971aa7
+- [x] 5.2 Full suite passes: `npm test` — f971aa7
 
 #### Manual
 
-- [x] 5.3 §6.2 reads as a usable recipe for a new route test without opening this plan
+- [x] 5.3 §6.2 reads as a usable recipe for a new route test without opening this plan — f971aa7
