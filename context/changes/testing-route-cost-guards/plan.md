@@ -369,21 +369,21 @@ Not applicable. No schema or data changes.
 
 #### Automated
 
-- [x] 4.1 Lint passes: `npm run lint`
-- [x] 4.2 Typecheck passes: `npx astro sync && npx astro check`
-- [x] 4.3 Build passes: `npm run build`
+- [x] 4.1 Lint passes: `npm run lint` — 0fd2973
+- [x] 4.2 Typecheck passes: `npx astro sync && npx astro check` — 0fd2973
+- [x] 4.3 Build passes: `npm run build` — 0fd2973
 
 #### Manual
 
-- [x] 4.4 Success then failure in dev shows only the error message, no previous image
+- [x] 4.4 Success then failure in dev shows only the error message, no previous image — 0fd2973
 
 ### Phase 5: Cookbook patterns and test-plan notes
 
 #### Automated
 
-- [ ] 5.1 No TBD left in §6.2
-- [ ] 5.2 Full suite passes: `npm test`
+- [x] 5.1 No TBD left in §6.2
+- [x] 5.2 Full suite passes: `npm test`
 
 #### Manual
 
-- [ ] 5.3 §6.2 reads as a usable recipe for a new route test without opening this plan
+- [x] 5.3 §6.2 reads as a usable recipe for a new route test without opening this plan

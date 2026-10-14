@@ -139,7 +139,15 @@ the relevant rollout phase ships; before that, the sub-section reads
 
 ### 6.2 Adding a route-level integration test
 
-- TBD — see §3 Phase 1 (budget exhaustion with zero provider calls; reject-all leaves no row/file).
+- Reference: `tests/scenes-route.test.ts`, harness in `tests/support/route-harness.ts` (shipped in §3 Phase 1).
+- Import the route's real exported handler (e.g. `POST` from `src/pages/api/scenes/index.ts`) and call it through `callScenesRoute`. `vitest.config.ts` resolves `@/` and aliases `astro:env/server` to `tests/support/astro-env-server.ts`. The middleware does not run, so the harness sets `locals.user`.
+- Sessions are real: `createAccount` signs up through an `@supabase/ssr` client with an in-memory cookie jar and sends it as the `Cookie` header, so `src/lib/supabase.ts` runs unmodified and RLS applies. Never mock `@/lib/services/*`; mocking `@/lib/supabase` is a last resort.
+- Use fresh accounts per test: attempt rows cannot be deleted, so shared accounts leak state into the daily count. Seed fixtures through the user's own session (`createCharacter`, `seedAttempts(account, n, createdAt?)`); no service role.
+- Stub only the provider: `stubOpenRouter({ generate, judge, generateDelayMs })` answers `https://openrouter.ai/` URLs, forwards everything else to the real `fetch`, and fails the test on any other OpenRouter URL. Call it inside the test, not in `beforeAll`. Count generate calls by endpoint (`generateCalls`), not total fetches.
+- Before any "nothing was written" assertion, keep a positive control in the same file that proves the read-backs (`countScenes`, `listSceneFiles`, `listAttempts`) do see a saved row and file.
+- Assert `error.kind`, not the status alone. A 429 can be `daily_limit` or the provider's `rate_limit`.
+- For concurrency, fire real parallel requests (`Promise.all`) and assert a bound that holds in every interleaving. Never assert a strict limit that the design accepts can be exceeded.
+- Prove each new test with a deliberate break in production code; it must go red, then restore it.
 
 ### 6.3 Adding cross-account isolation cases
 
@@ -157,6 +165,8 @@ the relevant rollout phase ships; before that, the sub-section reads
 ### 6.6 Per-rollout-phase notes
 
 (Appended after each phase lands.)
+
+- **Phase 1 — Route cost and outcome guards** (2026-10-14, change `testing-route-cost-guards`): route-level integration tests for `POST /api/scenes` cover the daily limit (at limit, limit − 2, other account, outside the 24 h window), the per-request cap (all rejects, upstream 500, provider 429), exhaustion (no `scene` key, no row, no file) and concurrency. The concurrency test asserts the **accepted** overshoot bound (limit ≤ rows ≤ limit − 1 + N), not "≤ limit"; an atomic cap would be a separate product change. Deliberate-break checks went red for the `>=`→`>` cap mutation, saving the last rejected candidate, and a round-1-only cap check. In every concurrency run, all N requests overshot (64 rows), so the lower part of the bound is derived, not observed. `SceneGenerator` now clears the previous scene on submit; its automated assertion is owed by §3 Phase 4 (e2e). Delete/backdate tampering stays covered by the RLS isolation test.
 
 ## 7. What We Deliberately Don't Test
 
