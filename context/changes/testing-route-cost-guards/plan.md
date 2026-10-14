@@ -358,24 +358,24 @@ Not applicable. No schema or data changes.
 
 #### Automated
 
-- [x] 3.1 Concurrency test passes 5 consecutive runs
-- [x] 3.2 Full suite passes: `npm test`
+- [x] 3.1 Concurrency test passes 5 consecutive runs — 9cd058a
+- [x] 3.2 Full suite passes: `npm test` — 9cd058a
 
 #### Manual
 
-- [x] 3.3 Mutation check: daily-cap check only on round 1 fails the bound assertion; revert
+- [x] 3.3 Mutation check: daily-cap check only on round 1 fails the bound assertion; revert — 9cd058a
 
 ### Phase 4: Stale-image fix in SceneGenerator (#2 UI)
 
 #### Automated
 
-- [ ] 4.1 Lint passes: `npm run lint`
-- [ ] 4.2 Typecheck passes: `npx astro sync && npx astro check`
-- [ ] 4.3 Build passes: `npm run build`
+- [x] 4.1 Lint passes: `npm run lint`
+- [x] 4.2 Typecheck passes: `npx astro sync && npx astro check`
+- [x] 4.3 Build passes: `npm run build`
 
 #### Manual
 
-- [ ] 4.4 Success then failure in dev shows only the error message, no previous image
+- [x] 4.4 Success then failure in dev shows only the error message, no previous image
 
 ### Phase 5: Cookbook patterns and test-plan notes
 

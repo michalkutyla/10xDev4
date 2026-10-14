@@ -3,7 +3,7 @@ change_id: testing-route-cost-guards
 title: Test Phase 1 — route cost and outcome guards (integration)
 status: implementing
 created: 2026-10-12
-updated: 2026-10-12
+updated: 2026-10-14
 archived_at: null
 ---
 

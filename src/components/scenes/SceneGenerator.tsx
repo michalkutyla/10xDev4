@@ -77,6 +77,8 @@ export default function SceneGenerator({ characterNames }: Props) {
 
     setPending(true);
     setServerError(null);
+    // Drop the previous scene so a failed request never leaves an earlier image next to its error.
+    setScene(null);
 
     try {
       const response = await fetch("/api/scenes", {
