@@ -93,11 +93,11 @@ automated assertion test-plan §6.6 says is owed by an e2e).
 
 #### Automated
 
-- [x] 1.1 Optional OPENROUTER_BASE_URL threaded to the OpenRouter client
-- [x] 1.2 Local OpenRouter mock and build prep step wired into playwright.config.ts
-- [x] 1.3 Fresh-account helper with asserted cleanup
-- [x] 1.4 Exhaustion spec green from a cold server
-- [x] 1.5 Deliberate break turns the spec red; no residue after green and red runs
+- [x] 1.1 Optional OPENROUTER_BASE_URL threaded to the OpenRouter client — 81bdf39
+- [x] 1.2 Local OpenRouter mock and build prep step wired into playwright.config.ts — 81bdf39
+- [x] 1.3 Fresh-account helper with asserted cleanup — 81bdf39
+- [x] 1.4 Exhaustion spec green from a cold server — 81bdf39
+- [x] 1.5 Deliberate break turns the spec red; no residue after green and red runs — 81bdf39
 
 #### Manual
 
