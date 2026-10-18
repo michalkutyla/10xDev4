@@ -274,28 +274,28 @@ None. No schema or storage changes.
 
 #### Automated
 
-- [x] 2.1 Lint passes: `npm run lint`
-- [x] 2.2 Type check passes: `npx astro sync && npx astro check`
-- [x] 2.3 Production build succeeds: `npm run build`
-- [x] 2.4 Existing tests still pass: `npm test`
-- [x] 2.5 Auth smoke test still passes against a running server: `npm run smoke`
+- [x] 2.1 Lint passes: `npm run lint` — 3af4b65
+- [x] 2.2 Type check passes: `npx astro sync && npx astro check` — 3af4b65
+- [x] 2.3 Production build succeeds: `npm run build` — 3af4b65
+- [x] 2.4 Existing tests still pass: `npm test` — 3af4b65
+- [x] 2.5 Auth smoke test still passes against a running server: `npm run smoke` — 3af4b65
 
 #### Manual
 
-- [x] 2.6 Signed in with scenes: `/gallery` shows them newest first, with image, character name, prompt and date. Clicking an image opens it in a new tab.
-- [x] 2.7 Signed in without scenes: the empty state is shown and its link goes to `/scenes`.
-- [x] 2.8 Signed out: `/gallery` redirects to `/auth/signin`.
-- [x] 2.9 The Topbar "Gallery" link and the `/scenes` "View gallery →" link both reach the page. A scene generated on `/scenes` shows up in the gallery after navigating there.
-- [x] 2.10 The layout holds at phone width (about 400 px), with no horizontal scroll.
+- [x] 2.6 Signed in with scenes: `/gallery` shows them newest first, with image, character name, prompt and date. Clicking an image opens it in a new tab. — 3af4b65
+- [x] 2.7 Signed in without scenes: the empty state is shown and its link goes to `/scenes`. — 3af4b65
+- [x] 2.8 Signed out: `/gallery` redirects to `/auth/signin`. — 3af4b65
+- [x] 2.9 The Topbar "Gallery" link and the `/scenes` "View gallery →" link both reach the page. A scene generated on `/scenes` shows up in the gallery after navigating there. — 3af4b65
+- [x] 2.10 The layout holds at phone width (about 400 px), with no horizontal scroll. — 3af4b65
 
 ### Phase 3: E2E on the user path
 
 #### Automated
 
-- [ ] 3.1 The new spec passes: `npx playwright test tests/e2e/scene-appears-in-gallery.spec.ts`
-- [ ] 3.2 The full e2e suite passes: `npx playwright test`
-- [ ] 3.3 Lint passes: `npm run lint`
+- [x] 3.1 The new spec passes: `npx playwright test tests/e2e/scene-appears-in-gallery.spec.ts`
+- [x] 3.2 The full e2e suite passes: `npx playwright test`
+- [x] 3.3 Lint passes: `npm run lint`
 
 #### Manual
 
-- [ ] 3.4 The deliberate break (an empty `listScenes` result) turns the spec red, and the revert makes it green again.
+- [x] 3.4 The deliberate break (an empty `listScenes` result) turns the spec red, and the revert makes it green again.
