@@ -12,3 +12,6 @@ export const DAILY_ATTEMPT_LIMIT = 60;
 
 /** Length of the rolling window for `DAILY_ATTEMPT_LIMIT`, in hours. */
 export const DAILY_ATTEMPT_WINDOW_HOURS = 24;
+
+/** Maximum number of scenes the gallery lists (newest first). */
+export const GALLERY_SCENE_LIMIT = 60;

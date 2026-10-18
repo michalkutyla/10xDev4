@@ -77,3 +77,21 @@ export interface GeneratedSceneResult {
   /** ISO 8601 timestamp. */
   createdAt: string;
 }
+
+/** One card of the scene gallery (`/gallery`), with a short-lived signed URL for the scene image. */
+export interface SceneGalleryItem {
+  id: string;
+  characterName: string;
+  prompt: string;
+  /** ISO 8601 timestamp. */
+  createdAt: string;
+  /** Signed URL of the scene image; `null` when signing failed or the file is missing. */
+  imageUrl: string | null;
+}
+
+/** The gallery's scene list, newest first, capped at `GALLERY_SCENE_LIMIT`. */
+export interface SceneGalleryPage {
+  scenes: SceneGalleryItem[];
+  /** `true` when the account has more scenes than the cap. */
+  hasMore: boolean;
+}

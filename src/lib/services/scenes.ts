@@ -6,11 +6,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
 import { MAX_NAME_LENGTH } from "../characters-constants";
-import { MAX_SCENE_PROMPT_LENGTH } from "../scenes-constants";
+import { GALLERY_SCENE_LIMIT, MAX_SCENE_PROMPT_LENGTH } from "../scenes-constants";
 import { DEFAULT_GENERATOR_MODEL, generateScene } from "./ai/imageGenerator";
 import { judgeScene } from "./ai/judge";
 import { extensionForMediaType, runVerifiedGeneration, type AttemptStore } from "./sceneAttempts";
-import type { GeneratedSceneResult } from "../../types";
+import type { GeneratedSceneResult, SceneGalleryItem, SceneGalleryPage } from "../../types";
 
 export { MAX_SCENE_PROMPT_LENGTH, extensionForMediaType };
 
@@ -73,6 +73,18 @@ interface SceneRow {
   prompt: string;
   created_at: string;
 }
+
+interface SceneGalleryRow {
+  id: string;
+  prompt: string;
+  image_path: string;
+  created_at: string;
+  /** Many-to-one embed through the composite FK; `null` only if the embed is broken. */
+  characters: { name: string | null } | null;
+}
+
+// The FK is named explicitly so PostgREST cannot treat the scenes -> characters relationship as ambiguous.
+const SCENE_GALLERY_COLUMNS = "id, prompt, image_path, created_at, characters!scenes_character_id_owner_id_fkey(name)";
 
 /**
  * Escapes the LIKE/ILIKE wildcards `%` and `_` and the escape character `\` (Postgres' default escape),
@@ -272,4 +284,60 @@ export async function generateSceneForCharacter(
       createdAt: row.created_at,
     },
   };
+}
+
+/**
+ * Lists the current user's scenes, newest first (`created_at desc`, then `id desc`), capped at `limit`, with
+ * signed image URLs from one batched call. Fetches `limit + 1` rows to compute `hasMore` without a count query;
+ * the extra row is dropped before signing.
+ */
+export async function listScenes(supabase: SupabaseClient, limit = GALLERY_SCENE_LIMIT): Promise<SceneGalleryPage> {
+  const { data: fetched, error } = await supabase
+    .from("scenes")
+    .select(SCENE_GALLERY_COLUMNS)
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(limit + 1)
+    .overrideTypes<SceneGalleryRow[], { merge: false }>();
+  if (error) {
+    throw new Error(`Failed to list scenes: ${error.message}`);
+  }
+  if (fetched.length === 0) {
+    return { scenes: [], hasMore: false };
+  }
+  const hasMore = fetched.length > limit;
+  const rows = hasMore ? fetched.slice(0, limit) : fetched;
+
+  const signedUrls = new Map<string, string>();
+  const { data: signed, error: signError } = await supabase.storage.from(IMAGES_BUCKET).createSignedUrls(
+    rows.map((row) => row.image_path),
+    SIGNED_URL_TTL_SECONDS,
+  );
+  if (signError) {
+    // eslint-disable-next-line no-console -- the plan logs errors via console.error (Workers observability)
+    console.error("[scenes] Failed to sign scene image URLs", { message: signError.message });
+  } else {
+    for (const entry of signed) {
+      if (!entry.error && entry.path && entry.signedUrl) {
+        signedUrls.set(entry.path, entry.signedUrl);
+      }
+    }
+  }
+
+  const scenes = rows.map((row): SceneGalleryItem => {
+    const characterName = row.characters?.name;
+    if (characterName == null) {
+      // eslint-disable-next-line no-console -- the plan logs errors via console.error (Workers observability)
+      console.error("[scenes] Scene has no embedded character name", { sceneId: row.id });
+    }
+    return {
+      id: row.id,
+      characterName: characterName ?? "",
+      prompt: row.prompt,
+      createdAt: row.created_at,
+      imageUrl: signedUrls.get(row.image_path) ?? null,
+    };
+  });
+
+  return { scenes, hasMore };
 }
