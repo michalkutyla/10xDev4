@@ -92,6 +92,8 @@ export interface JudgeSceneInput {
   reference: ImageInput;
   candidate: ImageInput;
   apiKey: string;
+  /** See `OpenRouterRequestOptions.baseUrl`. */
+  baseUrl?: string;
 }
 
 function parseJudgeContent(json: Record<string, unknown>): z.infer<typeof judgeResponseSchema> {
@@ -122,7 +124,7 @@ function parseJudgeContent(json: Record<string, unknown>): z.infer<typeof judgeR
   return result.data;
 }
 
-export async function judgeScene({ reference, candidate, apiKey }: JudgeSceneInput): Promise<JudgeResult> {
+export async function judgeScene({ reference, candidate, apiKey, baseUrl }: JudgeSceneInput): Promise<JudgeResult> {
   const startedAt = Date.now();
   const { json, costUsd } = await openRouterRequest(
     "/chat/completions",
@@ -145,7 +147,7 @@ export async function judgeScene({ reference, candidate, apiKey }: JudgeSceneInp
       },
       temperature: 0,
     },
-    { apiKey, timeoutMs: JUDGE_TIMEOUT_MS },
+    { apiKey, timeoutMs: JUDGE_TIMEOUT_MS, baseUrl },
   );
   const durationMs = Date.now() - startedAt;
 

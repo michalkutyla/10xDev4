@@ -10,6 +10,9 @@ if (existsSync(".env")) process.loadEnvFile(".env");
 // E2E_PORT overrides it when that port is taken on this machine.
 const PORT = Number(process.env.E2E_PORT ?? 4321);
 const baseURL = `http://localhost:${PORT}`;
+// The app calls OpenRouter server-side, so page.route() can't catch it: E2E builds talk to this local mock.
+const MOCK_PORT = Number(process.env.E2E_OPENROUTER_MOCK_PORT ?? 3199);
+const MOCK_URL = `http://localhost:${MOCK_PORT}`;
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -31,13 +34,22 @@ export default defineConfig({
       dependencies: ["setup"],
     },
   ],
-  webServer: {
-    // Production-like build + preview, on the port above.
-    command: `npm run build && npm run preview -- --port ${PORT}`,
-    url: baseURL,
-    reuseExistingServer: !process.env.CI,
-    timeout: 180_000,
-    // Astro 7 moves `astro preview` into a background daemon when it detects an agent; keep it in the foreground.
-    env: { ASTRO_PREVIEW_BACKGROUND: "1" },
-  },
+  webServer: [
+    {
+      // OpenRouter mock (tests/e2e/mocks/openrouter-mock.mjs); must start before the app entry.
+      command: "node tests/e2e/mocks/openrouter-mock.mjs",
+      env: { OPENROUTER_MOCK_PORT: String(MOCK_PORT) },
+      url: MOCK_URL,
+      reuseExistingServer: !process.env.CI,
+    },
+    {
+      // Production-like build + preview, on the port above. The step in between points this build at the mock.
+      command: `npm run build && node tests/e2e/mocks/point-build-at-mock.mjs && npm run preview -- --port ${PORT}`,
+      url: baseURL,
+      reuseExistingServer: !process.env.CI,
+      timeout: 180_000,
+      // Astro 7 moves `astro preview` into a background daemon when it detects an agent; keep it in the foreground.
+      env: { ASTRO_PREVIEW_BACKGROUND: "1", OPENROUTER_MOCK_URL: MOCK_URL },
+    },
+  ],
 });

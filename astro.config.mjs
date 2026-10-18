@@ -19,6 +19,8 @@ export default defineConfig({
       SUPABASE_URL: envField.string({ context: "server", access: "secret", optional: true }),
       SUPABASE_KEY: envField.string({ context: "server", access: "secret", optional: true }),
       OPENROUTER_API_KEY: envField.string({ context: "server", access: "secret", optional: true }),
+      // Unset in production and dev; only the local E2E build points it at tests/e2e/mocks/openrouter-mock.mjs.
+      OPENROUTER_BASE_URL: envField.string({ context: "server", access: "secret", optional: true }),
       SPIKE_ENABLED: envField.boolean({ context: "server", access: "secret", optional: true, default: false }),
     },
   },

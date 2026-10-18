@@ -5,4 +5,6 @@
 export const SUPABASE_URL = process.env.SUPABASE_URL;
 export const SUPABASE_KEY = process.env.SUPABASE_KEY;
 export const OPENROUTER_API_KEY = "test-openrouter-key";
+// Unset: route tests stub `fetch` at the real OpenRouter URL.
+export const OPENROUTER_BASE_URL: string | undefined = undefined;
 export const SPIKE_ENABLED = false;

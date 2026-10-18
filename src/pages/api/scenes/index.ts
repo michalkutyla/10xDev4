@@ -1,7 +1,7 @@
 // S-02: generate a scene for one of the user's characters (JSON in, JSON out; called by the /scenes island).
 
 import type { APIRoute } from "astro";
-import { OPENROUTER_API_KEY } from "astro:env/server";
+import { OPENROUTER_API_KEY, OPENROUTER_BASE_URL } from "astro:env/server";
 import { z } from "zod";
 
 import { createClient } from "@/lib/supabase";
@@ -109,7 +109,13 @@ export const POST: APIRoute = async (context) => {
   }
 
   try {
-    const result = await generateSceneForCharacter(supabase, user.id, parsed.data, OPENROUTER_API_KEY);
+    const result = await generateSceneForCharacter(
+      supabase,
+      user.id,
+      parsed.data,
+      OPENROUTER_API_KEY,
+      OPENROUTER_BASE_URL,
+    );
     if (!result.ok) {
       const mapped = SERVICE_ERRORS[result.kind];
       logError({

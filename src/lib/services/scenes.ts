@@ -145,6 +145,8 @@ export async function generateSceneForCharacter(
   userId: string,
   input: GenerateSceneRequest,
   apiKey: string,
+  /** OpenRouter base URL override; unset outside the local E2E build. */
+  baseUrl?: string,
 ): Promise<GenerateSceneOutcome> {
   // 1. Case-insensitive name lookup (RLS limits it to the user's own characters; names are unique per owner
   // case-insensitively). PostgREST also treats `*` as a wildcard and offers no escape for it, so the
@@ -181,8 +183,8 @@ export async function generateSceneForCharacter(
   const generation = await runVerifiedGeneration(
     {
       generate: (ref, scenePrompt) =>
-        generateScene({ reference: ref, scenePrompt, model: DEFAULT_GENERATOR_MODEL, apiKey }),
-      judge: (ref, candidate) => judgeScene({ reference: ref, candidate, apiKey }),
+        generateScene({ reference: ref, scenePrompt, model: DEFAULT_GENERATOR_MODEL, apiKey, baseUrl }),
+      judge: (ref, candidate) => judgeScene({ reference: ref, candidate, apiKey, baseUrl }),
       attempts: supabaseAttemptStore(supabase),
       now: () => new Date(),
     },

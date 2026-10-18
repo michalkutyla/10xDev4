@@ -23,6 +23,8 @@ export interface GenerateSceneInput {
   scenePrompt: string;
   model?: GeneratorModel;
   apiKey: string;
+  /** See `OpenRouterRequestOptions.baseUrl`. */
+  baseUrl?: string;
 }
 
 /** Model-specific options for OpenRouter's `POST /images`. */
@@ -35,6 +37,7 @@ export async function generateScene({
   scenePrompt,
   model = DEFAULT_GENERATOR_MODEL,
   apiKey,
+  baseUrl,
 }: GenerateSceneInput): Promise<GeneratedImage> {
   const startedAt = Date.now();
   const { json, costUsd } = await openRouterRequest(
@@ -46,7 +49,7 @@ export async function generateScene({
       aspect_ratio: "1:1",
       ...modelOptions(model),
     },
-    { apiKey, timeoutMs: GENERATE_TIMEOUT_MS },
+    { apiKey, timeoutMs: GENERATE_TIMEOUT_MS, baseUrl },
   );
   const durationMs = Date.now() - startedAt;
 

@@ -35,6 +35,8 @@ export interface ImageInput {
 export interface OpenRouterRequestOptions {
   apiKey: string;
   timeoutMs: number;
+  /** Overrides `OPENROUTER_BASE_URL`; only the local E2E build sets it (pointing at a mock). */
+  baseUrl?: string;
 }
 
 export interface OpenRouterResponse {
@@ -79,7 +81,7 @@ function errorMessage(json: unknown, fallback: string): string {
 async function send(
   url: string,
   init: RequestInit,
-  { apiKey, timeoutMs }: OpenRouterRequestOptions,
+  { apiKey, timeoutMs }: Pick<OpenRouterRequestOptions, "apiKey" | "timeoutMs">,
 ): Promise<Record<string, unknown>> {
   const headers = new Headers(init.headers);
   headers.set("Authorization", `Bearer ${apiKey}`);
@@ -139,7 +141,7 @@ function costFromUsage(json: Record<string, unknown>): number | null {
 export async function lookupGenerationCost(id: string, options: OpenRouterRequestOptions): Promise<number | null> {
   try {
     const json = await send(
-      `${OPENROUTER_BASE_URL}/generation?id=${encodeURIComponent(id)}`,
+      `${options.baseUrl ?? OPENROUTER_BASE_URL}/generation?id=${encodeURIComponent(id)}`,
       { method: "GET" },
       options,
     );
@@ -150,20 +152,24 @@ export async function lookupGenerationCost(id: string, options: OpenRouterReques
   }
 }
 
-/** POSTs `body` as JSON to `OPENROUTER_BASE_URL + path` and returns the parsed JSON plus the cost in USD. */
+/** POSTs `body` as JSON to `(options.baseUrl ?? OPENROUTER_BASE_URL) + path`; returns the parsed JSON plus the cost in USD. */
 export async function openRouterRequest(
   path: string,
   body: unknown,
   options: OpenRouterRequestOptions,
 ): Promise<OpenRouterResponse> {
   const json = await send(
-    `${OPENROUTER_BASE_URL}${path}`,
+    `${options.baseUrl ?? OPENROUTER_BASE_URL}${path}`,
     { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
     options,
   );
   let costUsd = costFromUsage(json);
   if (costUsd === null && typeof json.id === "string") {
-    costUsd = await lookupGenerationCost(json.id, { apiKey: options.apiKey, timeoutMs: COST_LOOKUP_TIMEOUT_MS });
+    costUsd = await lookupGenerationCost(json.id, {
+      apiKey: options.apiKey,
+      timeoutMs: COST_LOOKUP_TIMEOUT_MS,
+      baseUrl: options.baseUrl,
+    });
   }
   return { json, costUsd };
 }
