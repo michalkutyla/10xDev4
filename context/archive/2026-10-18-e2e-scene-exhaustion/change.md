@@ -1,10 +1,10 @@
 ---
 change_id: e2e-scene-exhaustion
 title: E2E test for risk #2 — judge exhaustion shows no image
-status: impl_reviewed
+status: archived
 created: 2026-10-18
 updated: 2026-10-18
-archived_at: null
+archived_at: 2026-10-18T05:58:47Z
 ---
 
 ## Notes
