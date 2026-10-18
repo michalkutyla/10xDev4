@@ -292,10 +292,10 @@ None. No schema or storage changes.
 
 #### Automated
 
-- [x] 3.1 The new spec passes: `npx playwright test tests/e2e/scene-appears-in-gallery.spec.ts`
-- [x] 3.2 The full e2e suite passes: `npx playwright test`
-- [x] 3.3 Lint passes: `npm run lint`
+- [x] 3.1 The new spec passes: `npx playwright test tests/e2e/scene-appears-in-gallery.spec.ts` — 29e0156
+- [x] 3.2 The full e2e suite passes: `npx playwright test` — 29e0156
+- [x] 3.3 Lint passes: `npm run lint` — 29e0156
 
 #### Manual
 
-- [x] 3.4 The deliberate break (an empty `listScenes` result) turns the spec red, and the revert makes it green again.
+- [x] 3.4 The deliberate break (an empty `listScenes` result) turns the spec red, and the revert makes it green again. — 29e0156
