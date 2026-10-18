@@ -30,9 +30,14 @@ if (!supabase) {
 
     <div class="mx-auto max-w-2xl">
       <section class="rounded-2xl border border-white/10 bg-white/10 p-8 text-white backdrop-blur-xl">
-        <h1 class="mb-6 bg-gradient-to-r from-blue-200 to-purple-200 bg-clip-text text-2xl font-bold text-transparent">
-          New scene
-        </h1>
+        <div class="mb-6 flex flex-wrap items-baseline justify-between gap-2">
+          <h1 class="bg-gradient-to-r from-blue-200 to-purple-200 bg-clip-text text-2xl font-bold text-transparent">
+            New scene
+          </h1>
+          <a href="/gallery" class="text-sm text-purple-300 transition-colors hover:text-purple-100 hover:underline">
+            View gallery →
+          </a>
+        </div>
         {listError ? (
           <p class="rounded-lg border border-red-500/30 bg-red-900/30 px-3 py-2 text-sm text-red-300">{listError}</p>
         ) : characterNames.length === 0 ? (

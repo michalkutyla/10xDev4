@@ -265,28 +265,28 @@ None. No schema or storage changes.
 
 #### Automated
 
-- [x] 1.1 Integration test passes against local Supabase: `npx vitest run tests/scene-gallery.test.ts`
-- [x] 1.2 Full test suite passes: `npm test`
-- [x] 1.3 Lint passes: `npm run lint`
-- [x] 1.4 Type check passes: `npx astro sync && npx astro check`
+- [x] 1.1 Integration test passes against local Supabase: `npx vitest run tests/scene-gallery.test.ts` — 1f872dc
+- [x] 1.2 Full test suite passes: `npm test` — 1f872dc
+- [x] 1.3 Lint passes: `npm run lint` — 1f872dc
+- [x] 1.4 Type check passes: `npx astro sync && npx astro check` — 1f872dc
 
 ### Phase 2: `/gallery` page and navigation
 
 #### Automated
 
-- [ ] 2.1 Lint passes: `npm run lint`
-- [ ] 2.2 Type check passes: `npx astro sync && npx astro check`
-- [ ] 2.3 Production build succeeds: `npm run build`
-- [ ] 2.4 Existing tests still pass: `npm test`
-- [ ] 2.5 Auth smoke test still passes against a running server: `npm run smoke`
+- [x] 2.1 Lint passes: `npm run lint`
+- [x] 2.2 Type check passes: `npx astro sync && npx astro check`
+- [x] 2.3 Production build succeeds: `npm run build`
+- [x] 2.4 Existing tests still pass: `npm test`
+- [x] 2.5 Auth smoke test still passes against a running server: `npm run smoke`
 
 #### Manual
 
-- [ ] 2.6 Signed in with scenes: `/gallery` shows them newest first, with image, character name, prompt and date. Clicking an image opens it in a new tab.
-- [ ] 2.7 Signed in without scenes: the empty state is shown and its link goes to `/scenes`.
-- [ ] 2.8 Signed out: `/gallery` redirects to `/auth/signin`.
-- [ ] 2.9 The Topbar "Gallery" link and the `/scenes` "View gallery →" link both reach the page. A scene generated on `/scenes` shows up in the gallery after navigating there.
-- [ ] 2.10 The layout holds at phone width (about 400 px), with no horizontal scroll.
+- [x] 2.6 Signed in with scenes: `/gallery` shows them newest first, with image, character name, prompt and date. Clicking an image opens it in a new tab.
+- [x] 2.7 Signed in without scenes: the empty state is shown and its link goes to `/scenes`.
+- [x] 2.8 Signed out: `/gallery` redirects to `/auth/signin`.
+- [x] 2.9 The Topbar "Gallery" link and the `/scenes` "View gallery →" link both reach the page. A scene generated on `/scenes` shows up in the gallery after navigating there.
+- [x] 2.10 The layout holds at phone width (about 400 px), with no horizontal scroll.
 
 ### Phase 3: E2E on the user path
 

@@ -1,0 +1,96 @@
+---
+import Layout from "@/layouts/Layout.astro";
+import Topbar from "@/components/Topbar.astro";
+import { createClient } from "@/lib/supabase";
+import { listScenes } from "@/lib/services/scenes";
+import { GALLERY_SCENE_LIMIT } from "@/lib/scenes-constants";
+import type { SceneGalleryItem } from "@/types";
+
+let scenes: SceneGalleryItem[] = [];
+let hasMore = false;
+let listError: string | null = null;
+
+const supabase = createClient(Astro.request.headers, Astro.cookies);
+if (!supabase) {
+  listError = "Supabase is not configured.";
+} else {
+  try {
+    ({ scenes, hasMore } = await listScenes(supabase));
+  } catch (err) {
+    // eslint-disable-next-line no-console -- the plan logs errors via console.error (Workers observability)
+    console.error("[gallery] Failed to load scenes", {
+      message: err instanceof Error ? err.message : String(err),
+    });
+    listError = "Could not load your scenes. Please refresh the page.";
+  }
+}
+
+// The server runs in UTC (Workers); pinning the zone keeps the output deterministic.
+const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
+const formatCreatedAt = (iso: string) => `${dateFormat.format(new Date(iso))} UTC`;
+---
+
+<Layout title="Gallery">
+  <div class="bg-cosmic min-h-screen p-4 sm:p-8">
+    <Topbar />
+
+    <div class="mx-auto max-w-5xl">
+      <section class="rounded-2xl border border-white/10 bg-white/10 p-8 text-white backdrop-blur-xl">
+        <h1 class="mb-6 bg-gradient-to-r from-blue-200 to-purple-200 bg-clip-text text-2xl font-bold text-transparent">
+          Your scenes
+        </h1>
+        {listError ? (
+          <p class="rounded-lg border border-red-500/30 bg-red-900/30 px-3 py-2 text-sm text-red-300">{listError}</p>
+        ) : scenes.length === 0 ? (
+          <p class="text-sm text-blue-100/60">
+            You have no scenes yet.
+            <a href="/scenes" class="text-purple-300 transition-colors hover:text-purple-100 hover:underline">
+              Generate your first scene →
+            </a>
+          </p>
+        ) : (
+          <>
+            <ul class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {scenes.map((scene) => (
+                <li class="flex min-w-0 flex-col gap-2 rounded-xl border border-white/10 bg-white/5 p-3">
+                  {scene.imageUrl ? (
+                    <a href={scene.imageUrl} target="_blank" rel="noopener" class="block">
+                      <img
+                        src={scene.imageUrl}
+                        alt={`${scene.characterName}: ${scene.prompt}`}
+                        width="512"
+                        height="512"
+                        loading="lazy"
+                        class="aspect-square w-full rounded-lg object-cover"
+                      />
+                    </a>
+                  ) : (
+                    <div
+                      class="flex aspect-square w-full items-center justify-center rounded-lg bg-white/10 text-xs text-white/40"
+                      aria-label={`${scene.characterName}: ${scene.prompt} (image unavailable)`}
+                      role="img"
+                    >
+                      No image
+                    </div>
+                  )}
+                  <span class="truncate text-sm font-medium" title={scene.characterName}>
+                    {scene.characterName}
+                  </span>
+                  <p class="line-clamp-3 text-sm break-words text-blue-100/80" title={scene.prompt}>
+                    {scene.prompt}
+                  </p>
+                  <time datetime={scene.createdAt} class="text-xs text-blue-100/50">
+                    {formatCreatedAt(scene.createdAt)}
+                  </time>
+                </li>
+              ))}
+            </ul>
+            {hasMore && (
+              <p class="mt-6 text-sm text-blue-100/60">Showing your {GALLERY_SCENE_LIMIT} most recent scenes.</p>
+            )}
+          </>
+        )}
+      </section>
+    </div>
+  </div>
+</Layout>
