@@ -65,6 +65,18 @@ export interface CharacterListItem {
   imageUrl: string | null;
 }
 
+/** One character with the data its page (`/characters/[id]`) renders (S-05). */
+export interface CharacterDetail {
+  id: string;
+  name: string;
+  /** ISO 8601 timestamp. */
+  createdAt: string;
+  /** Signed URL of the reference image; `null` when signing failed or the file is missing. */
+  imageUrl: string | null;
+  /** Number of the character's scenes; advisory for the UI (the `scenes` FK enforces the delete block). */
+  sceneCount: number;
+}
+
 // --- Scenes (S-02) ---
 
 /** A freshly generated and saved scene, as returned by `POST /api/scenes`. */

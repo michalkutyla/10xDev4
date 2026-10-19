@@ -3,7 +3,7 @@ project: DoodleFam
 version: 1
 status: draft
 created: 2026-09-27
-updated: 2026-10-18
+updated: 2026-10-19
 prd_version: 1
 main_goal: speed
 top_blocker: time
@@ -47,7 +47,7 @@ Twórcy komiksowych „dzienników cwaniaczka” generują dziś obrazy w konsum
 | S-02 | #5    | generate-scene-by-name  | użytkownik opisuje scenę po imieniu postaci i dostaje obraz wygenerowany z jej referencją                                      | S-01, F-02    | US-01, FR-006, NFR (postęp)                           | done |
 | S-03 | #6    | judge-verified-scene    | użytkownik dostaje tylko obraz zaakceptowany przez sędziego albo komunikat o wyczerpaniu prób                                  | S-02          | US-01, FR-007, Guardrails (koszt)                     | done |
 | S-04 | #7    | scene-gallery           | użytkownik przegląda historię/galerię swoich wygenerowanych scen                                                               | S-02          | FR-004                                                | done |
-| S-05 | #4    | edit-delete-character   | użytkownik podmienia obraz referencyjny postaci albo usuwa postać                                                              | S-01          | FR-005                                                | proposed |
+| S-05 | #4    | edit-delete-character   | użytkownik podmienia obraz referencyjny postaci albo usuwa postać                                                              | S-01          | FR-005                                                | in-progress |
 
 ## Streams
 
@@ -164,7 +164,7 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Unknowns:**
   - Co dzieje się z wygenerowanymi scenami po usunięciu postaci (zostają / znikają)? — Owner: user. Block: no.
 - **Risk:** Konieczne, ale poza ścieżką pierwszej sceny — idzie równolegle, żeby nie opóźniać S-02/S-03.
-- **Status:** proposed
+- **Status:** in-progress
 
 ## Backlog Handoff
 
