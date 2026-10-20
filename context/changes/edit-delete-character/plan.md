@@ -390,26 +390,26 @@ None. The schema stays as it is. The block on deleting a character with scenes i
 
 #### Automated
 
-- [x] 3.1 Gallery and delete tests pass: `npx vitest run tests/scene-gallery.test.ts`
-- [x] 3.2 Full test suite passes: `npm test`
-- [x] 3.3 Lint passes: `npm run lint`
-- [x] 3.4 Type check passes: `npx astro sync && npx astro check`
-- [x] 3.5 Production build succeeds: `npm run build`
+- [x] 3.1 Gallery and delete tests pass: `npx vitest run tests/scene-gallery.test.ts` — 0dfbef4
+- [x] 3.2 Full test suite passes: `npm test` — 0dfbef4
+- [x] 3.3 Lint passes: `npm run lint` — 0dfbef4
+- [x] 3.4 Type check passes: `npx astro sync && npx astro check` — 0dfbef4
+- [x] 3.5 Production build succeeds: `npm run build` — 0dfbef4
 
 #### Manual
 
-- [x] 3.6 On `/gallery`, "Delete" on one card shows the confirm block on that card only. "Cancel" leaves everything in place, and "Delete scene" removes that card.
-- [x] 3.7 After deleting a character's last scene, its page offers "Delete character", and deleting it works.
-- [x] 3.8 The existing gallery e2e still passes: `npx playwright test tests/e2e/scene-appears-in-gallery.spec.ts`.
+- [x] 3.6 On `/gallery`, "Delete" on one card shows the confirm block on that card only. "Cancel" leaves everything in place, and "Delete scene" removes that card. — 0dfbef4
+- [x] 3.7 After deleting a character's last scene, its page offers "Delete character", and deleting it works. — 0dfbef4
+- [x] 3.8 The existing gallery e2e still passes: `npx playwright test tests/e2e/scene-appears-in-gallery.spec.ts`. — 0dfbef4
 
 ### Phase 4: E2E
 
 #### Automated
 
-- [ ] 4.1 The new spec passes: `npx playwright test tests/e2e/character-edit-delete.spec.ts`
-- [ ] 4.2 The full e2e suite passes: `npx playwright test`
-- [ ] 4.3 Lint passes: `npm run lint`
+- [x] 4.1 The new spec passes: `npx playwright test tests/e2e/character-edit-delete.spec.ts`
+- [x] 4.2 The full e2e suite passes: `npx playwright test`
+- [x] 4.3 Lint passes: `npm run lint`
 
 #### Manual
 
-- [ ] 4.4 The deliberate break (a no-op `deleteScene`) turns the second test red, and the revert makes it green again.
+- [x] 4.4 The deliberate break (a no-op `deleteScene`) turns the second test red, and the revert makes it green again.
