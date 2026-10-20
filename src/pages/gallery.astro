@@ -4,7 +4,12 @@ import Topbar from "@/components/Topbar.astro";
 import { createClient } from "@/lib/supabase";
 import { listScenes } from "@/lib/services/scenes";
 import { GALLERY_SCENE_LIMIT } from "@/lib/scenes-constants";
+import { cn } from "@/lib/utils";
 import type { SceneGalleryItem } from "@/types";
+
+// `?delete=<id>` only selects which card renders the confirm step; deleting is a POST to /api/scenes/<id>/delete.
+const error = Astro.url.searchParams.get("error");
+const deleteId = Astro.url.searchParams.get("delete");
 
 let scenes: SceneGalleryItem[] = [];
 let hasMore = false;
@@ -28,6 +33,8 @@ if (!supabase) {
 // The server runs in UTC (Workers); pinning the zone keeps the output deterministic.
 const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
 const formatCreatedAt = (iso: string) => `${dateFormat.format(new Date(iso))} UTC`;
+
+const linkClass = "text-sm text-purple-300 transition-colors hover:text-purple-100 hover:underline";
 ---
 
 <Layout title="Gallery">
@@ -39,6 +46,9 @@ const formatCreatedAt = (iso: string) => `${dateFormat.format(new Date(iso))} UT
         <h1 class="mb-6 bg-gradient-to-r from-blue-200 to-purple-200 bg-clip-text text-2xl font-bold text-transparent">
           Your scenes
         </h1>
+        {error && (
+          <p class="mb-4 rounded-lg border border-red-500/30 bg-red-900/30 px-3 py-2 text-sm text-red-300">{error}</p>
+        )}
         {listError ? (
           <p class="rounded-lg border border-red-500/30 bg-red-900/30 px-3 py-2 text-sm text-red-300">{listError}</p>
         ) : scenes.length === 0 ? (
@@ -52,7 +62,12 @@ const formatCreatedAt = (iso: string) => `${dateFormat.format(new Date(iso))} UT
           <>
             <ul class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {scenes.map((scene) => (
-                <li class="flex min-w-0 flex-col gap-2 rounded-xl border border-white/10 bg-white/5 p-3">
+                <li
+                  class:list={cn(
+                    "flex min-w-0 flex-col gap-2 rounded-xl border border-white/10 bg-white/5 p-3",
+                    scene.id === deleteId && "border-red-500/40",
+                  )}
+                >
                   {scene.imageUrl ? (
                     <a href={scene.imageUrl} target="_blank" rel="noopener" class="block">
                       <img
@@ -82,6 +97,32 @@ const formatCreatedAt = (iso: string) => `${dateFormat.format(new Date(iso))} UT
                   <time datetime={scene.createdAt} class="text-xs text-blue-100/50">
                     {formatCreatedAt(scene.createdAt)}
                   </time>
+                  {scene.id === deleteId ? (
+                    <div class="flex flex-col gap-3 rounded-lg border border-red-500/30 bg-red-900/20 p-3">
+                      <p class="text-sm text-red-200">Delete this scene? This can't be undone.</p>
+                      <div class="flex flex-wrap items-center gap-4">
+                        <form method="POST" action={`/api/scenes/${scene.id}/delete`}>
+                          <button
+                            type="submit"
+                            class="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-red-500"
+                          >
+                            Delete scene
+                          </button>
+                        </form>
+                        <a href="/gallery" class:list={linkClass}>
+                          Cancel
+                        </a>
+                      </div>
+                    </div>
+                  ) : (
+                    <a
+                      href={`/gallery?delete=${scene.id}`}
+                      aria-label={`Delete scene: ${scene.characterName}: ${scene.prompt}`}
+                      class="self-start text-sm text-red-300 transition-colors hover:text-red-200 hover:underline"
+                    >
+                      Delete
+                    </a>
+                  )}
                 </li>
               ))}
             </ul>

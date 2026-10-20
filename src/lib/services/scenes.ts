@@ -341,3 +341,46 @@ export async function listScenes(supabase: SupabaseClient, limit = GALLERY_SCENE
 
   return { scenes, hasMore };
 }
+
+export type DeleteSceneResult = { ok: true } | { ok: false; kind: "not_found" | "db_failed"; message: string };
+
+const SCENE_NOT_FOUND_MESSAGE = "Scene not found";
+
+/**
+ * Deletes one of the current user's scenes: the row first, then its image. `image_path` is read before the
+ * delete because the row is gone afterwards; a failed file removal is logged, not reported. Its
+ * `scene_attempts` rows are left alone (they have no FK to the scene and cannot be deleted).
+ */
+export async function deleteScene(supabase: SupabaseClient, id: string): Promise<DeleteSceneResult> {
+  const { data: current, error: readError } = await supabase
+    .from("scenes")
+    .select("image_path")
+    .eq("id", id)
+    .maybeSingle<{ image_path: string }>();
+  if (readError) {
+    return { ok: false, kind: "db_failed", message: readError.message };
+  }
+  if (!current) {
+    return { ok: false, kind: "not_found", message: SCENE_NOT_FOUND_MESSAGE };
+  }
+  const imagePath = current.image_path;
+
+  const { data: deleted, error } = await supabase.from("scenes").delete().eq("id", id).select("id");
+  if (error) {
+    return { ok: false, kind: "db_failed", message: error.message };
+  }
+  if (deleted.length === 0) {
+    return { ok: false, kind: "not_found", message: SCENE_NOT_FOUND_MESSAGE };
+  }
+
+  const { error: removeError } = await supabase.storage.from(IMAGES_BUCKET).remove([imagePath]);
+  if (removeError) {
+    // eslint-disable-next-line no-console -- the plan logs errors via console.error (Workers observability)
+    console.error("[scenes] Failed to remove scene image after delete", {
+      sceneId: id,
+      imagePath,
+      message: removeError.message,
+    });
+  }
+  return { ok: true };
+}

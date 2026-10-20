@@ -372,35 +372,35 @@ None. The schema stays as it is. The block on deleting a character with scenes i
 
 #### Automated
 
-- [x] 2.1 Lint passes: `npm run lint`
-- [x] 2.2 Type check passes: `npx astro sync && npx astro check`
-- [x] 2.3 Production build succeeds: `npm run build`
-- [x] 2.4 Existing tests still pass: `npm test`
-- [x] 2.5 Auth smoke test still passes against a running server: `npm run smoke`
+- [x] 2.1 Lint passes: `npm run lint` — 9ba9425
+- [x] 2.2 Type check passes: `npx astro sync && npx astro check` — 9ba9425
+- [x] 2.3 Production build succeeds: `npm run build` — 9ba9425
+- [x] 2.4 Existing tests still pass: `npm test` — 9ba9425
+- [x] 2.5 Auth smoke test still passes against a running server: `npm run smoke` — 9ba9425
 
 #### Manual
 
-- [x] 2.6 From `/characters`, clicking a card opens its page with the current image and name.
-- [x] 2.7 Replacing with a JPEG (when the current one is PNG) shows the new image after the redirect, and a 5 MB file shows the size error.
-- [x] 2.8 Renaming works and the new name appears on `/characters`, `/scenes` (picker) and `/gallery`. Using another character's name shows the duplicate error.
-- [x] 2.9 A character with scenes shows the scene count, a gallery link and no delete control. A character without scenes goes through "Delete character" → confirm → `/characters` without it, and "Cancel" returns to the page unchanged.
-- [x] 2.10 `/characters/<random uuid>` and `/characters/not-a-uuid` show "Character not found" with HTTP 404. Signed out, `/characters/<id>` redirects to sign-in.
+- [x] 2.6 From `/characters`, clicking a card opens its page with the current image and name. — 9ba9425
+- [x] 2.7 Replacing with a JPEG (when the current one is PNG) shows the new image after the redirect, and a 5 MB file shows the size error. — 9ba9425
+- [x] 2.8 Renaming works and the new name appears on `/characters`, `/scenes` (picker) and `/gallery`. Using another character's name shows the duplicate error. — 9ba9425
+- [x] 2.9 A character with scenes shows the scene count, a gallery link and no delete control. A character without scenes goes through "Delete character" → confirm → `/characters` without it, and "Cancel" returns to the page unchanged. — 9ba9425
+- [x] 2.10 `/characters/<random uuid>` and `/characters/not-a-uuid` show "Character not found" with HTTP 404. Signed out, `/characters/<id>` redirects to sign-in. — 9ba9425
 
 ### Phase 3: Scene delete in the gallery
 
 #### Automated
 
-- [ ] 3.1 Gallery and delete tests pass: `npx vitest run tests/scene-gallery.test.ts`
-- [ ] 3.2 Full test suite passes: `npm test`
-- [ ] 3.3 Lint passes: `npm run lint`
-- [ ] 3.4 Type check passes: `npx astro sync && npx astro check`
-- [ ] 3.5 Production build succeeds: `npm run build`
+- [x] 3.1 Gallery and delete tests pass: `npx vitest run tests/scene-gallery.test.ts`
+- [x] 3.2 Full test suite passes: `npm test`
+- [x] 3.3 Lint passes: `npm run lint`
+- [x] 3.4 Type check passes: `npx astro sync && npx astro check`
+- [x] 3.5 Production build succeeds: `npm run build`
 
 #### Manual
 
-- [ ] 3.6 On `/gallery`, "Delete" on one card shows the confirm block on that card only. "Cancel" leaves everything in place, and "Delete scene" removes that card.
-- [ ] 3.7 After deleting a character's last scene, its page offers "Delete character", and deleting it works.
-- [ ] 3.8 The existing gallery e2e still passes: `npx playwright test tests/e2e/scene-appears-in-gallery.spec.ts`.
+- [x] 3.6 On `/gallery`, "Delete" on one card shows the confirm block on that card only. "Cancel" leaves everything in place, and "Delete scene" removes that card.
+- [x] 3.7 After deleting a character's last scene, its page offers "Delete character", and deleting it works.
+- [x] 3.8 The existing gallery e2e still passes: `npx playwright test tests/e2e/scene-appears-in-gallery.spec.ts`.
 
 ### Phase 4: E2E
 

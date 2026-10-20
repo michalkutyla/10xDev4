@@ -1,5 +1,6 @@
 // Integration test for `listScenes` (scene gallery): ordering, the limit/`hasMore` cut, the embedded character
-// name, batched URL signing (incl. a missing file) and cross-account isolation.
+// name, batched URL signing (incl. a missing file) and cross-account isolation; and for `deleteScene`: row and
+// file gone, the character becomes deletable, attempt rows kept, cross-account delete refused.
 // Runs against LOCAL Supabase only (see guard below), through each account's own session (anon key + RLS).
 // Rows are seeded directly as the owner with explicit `created_at`; a real PNG is uploaded only where a signed
 // URL is expected. Each scenario uses its own fresh account so shared state cannot make assertions fragile.
@@ -7,7 +8,8 @@
 import { createClient } from "@supabase/supabase-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { listScenes } from "../src/lib/services/scenes";
+import { deleteCharacter } from "../src/lib/services/characters";
+import { deleteScene, listScenes } from "../src/lib/services/scenes";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_KEY;
@@ -247,6 +249,105 @@ describe("listScenes", () => {
       expect(page.scenes.map((scene) => scene.id)).toEqual([bSceneId]);
       expect(page.scenes[0]?.characterName).toBe("Bea");
       expect(page.hasMore).toBe(false);
+    });
+  });
+});
+
+/** Inserts `count` attempt rows for the scene request (`request_id` = scene id), as the owner. */
+async function seedAttempts(account: Account, requestId: string, count: number) {
+  const rows = Array.from({ length: count }, (_, index) => ({
+    request_id: requestId,
+    attempt_number: index + 1,
+    generator_model: "test-model",
+  }));
+  const { error } = await account.client.from("scene_attempts").insert(rows);
+  if (error) throw error;
+}
+
+async function countAttempts(account: Account, requestId: string): Promise<number> {
+  const { count, error } = await account.client
+    .from("scene_attempts")
+    .select("id", { count: "exact", head: true })
+    .eq("request_id", requestId);
+  if (error) throw error;
+  return count ?? 0;
+}
+
+async function sceneRowExists(account: Account, id: string): Promise<boolean> {
+  const { data, error } = await account.client.from("scenes").select("id").eq("id", id);
+  if (error) throw error;
+  return data.length === 1;
+}
+
+describe("deleteScene", () => {
+  describe("own scene", () => {
+    let account: Account;
+    let characterId: string;
+    let deletedId: string;
+    let keptId: string;
+
+    beforeAll(async () => {
+      account = await signUp("del-own");
+      characterId = await seedCharacter(account, "Dora");
+      keptId = await seedScene(account, { characterId, createdAt: "2026-05-01T10:00:00Z", withFile: true });
+      deletedId = await seedScene(account, { characterId, createdAt: "2026-05-02T10:00:00Z", withFile: true });
+      await seedAttempts(account, deletedId, 2);
+    });
+
+    it("removes the row and the file, and listScenes no longer returns it", async () => {
+      expect(await countAttempts(account, deletedId)).toBe(2);
+      // Positive control: the file is there before the delete, so the check below can't pass vacuously.
+      const { error: beforeError } = await account.client.storage
+        .from(BUCKET)
+        .download(`${account.id}/scenes/${deletedId}.png`);
+      expect(beforeError).toBeNull();
+
+      expect(await deleteScene(account.client, deletedId)).toEqual({ ok: true });
+
+      expect(await sceneRowExists(account, deletedId)).toBe(false);
+      const { error: downloadError } = await account.client.storage
+        .from(BUCKET)
+        .download(`${account.id}/scenes/${deletedId}.png`);
+      expect(downloadError).not.toBeNull();
+      const page = await listScenes(account.client);
+      expect(page.scenes.map((scene) => scene.id)).toEqual([keptId]);
+    });
+
+    it("keeps the scene_attempts rows of the deleted request", async () => {
+      expect(await countAttempts(account, deletedId)).toBe(2);
+    });
+
+    it("returns not_found for an already deleted scene", async () => {
+      expect(await deleteScene(account.client, deletedId)).toMatchObject({ ok: false, kind: "not_found" });
+    });
+
+    it("lets deleteCharacter succeed once the character's last scene is deleted", async () => {
+      expect(await deleteCharacter(account.client, characterId)).toMatchObject({ ok: false, kind: "has_scenes" });
+      expect(await deleteScene(account.client, keptId)).toEqual({ ok: true });
+      expect(await deleteCharacter(account.client, characterId)).toEqual({ ok: true });
+    });
+  });
+
+  describe("cross-account", () => {
+    let a: Account;
+    let b: Account;
+    let aSceneId: string;
+
+    beforeAll(async () => {
+      a = await signUp("del-iso-a");
+      b = await signUp("del-iso-b");
+      const aCharacter = await seedCharacter(a, "Ala");
+      aSceneId = await seedScene(a, { characterId: aCharacter, createdAt: "2026-06-01T10:00:00Z", withFile: true });
+    });
+
+    it("B deleting A's scene gets not_found, and A's row and file stay", async () => {
+      expect(await deleteScene(b.client, aSceneId)).toMatchObject({ ok: false, kind: "not_found" });
+
+      expect(await sceneRowExists(a, aSceneId)).toBe(true);
+      const { data: blob, error } = await a.client.storage.from(BUCKET).download(`${a.id}/scenes/${aSceneId}.png`);
+      expect(error).toBeNull();
+      if (!blob) throw new Error("expected A's scene file to download");
+      expect(new Uint8Array(await blob.arrayBuffer())).toEqual(PNG_BYTES);
     });
   });
 });
