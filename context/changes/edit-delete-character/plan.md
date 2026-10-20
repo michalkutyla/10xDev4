@@ -406,10 +406,10 @@ None. The schema stays as it is. The block on deleting a character with scenes i
 
 #### Automated
 
-- [x] 4.1 The new spec passes: `npx playwright test tests/e2e/character-edit-delete.spec.ts`
-- [x] 4.2 The full e2e suite passes: `npx playwright test`
-- [x] 4.3 Lint passes: `npm run lint`
+- [x] 4.1 The new spec passes: `npx playwright test tests/e2e/character-edit-delete.spec.ts` — aa1c444
+- [x] 4.2 The full e2e suite passes: `npx playwright test` — aa1c444
+- [x] 4.3 Lint passes: `npm run lint` — aa1c444
 
 #### Manual
 
-- [x] 4.4 The deliberate break (a no-op `deleteScene`) turns the second test red, and the revert makes it green again.
+- [x] 4.4 The deliberate break (a no-op `deleteScene`) turns the second test red, and the revert makes it green again. — aa1c444

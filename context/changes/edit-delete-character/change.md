@@ -1,7 +1,7 @@
 ---
 change_id: edit-delete-character
 title: Edit delete character
-status: implementing
+status: implemented
 created: 2026-10-18
 updated: 2026-10-20
 archived_at: null
