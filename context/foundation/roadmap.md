@@ -9,7 +9,7 @@ main_goal: speed
 top_blocker: time
 milestone_id: first-verified-scene
 milestone_seq: 1
-milestone_status: open
+milestone_status: done
 ---
 
 # Roadmap: DoodleFam
@@ -20,7 +20,7 @@ milestone_status: open
 
 ## Milestone
 
-**M-1: Pierwsza zweryfikowana scena** — Status: open
+**M-1: Pierwsza zweryfikowana scena** — Status: done
 
 - **Intent:** Zalogowany użytkownik tworzy postać z jednym obrazem referencyjnym, opisuje scenę po imieniu postaci i dostaje obraz, który przeszedł weryfikację zgodności wyglądu (z limitem prób) — przy pełnej izolacji danych między kontami.
 - **Source materials:** `context/foundation/prd.md` (v1)
@@ -194,6 +194,8 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Generowanie w tle (poza żądaniem użytkownika)** — Why parked: tech-stack zakłada synchroniczną pętlę w MVP; wraca, jeśli Open Roadmap Question 2 okaże się krytyczne; cel „szybkie dowiezienie” + ryzyko „czas”.
 
 ## Milestone History
+
+- **M-1: Pierwsza zweryfikowana scena** (`first-verified-scene`) — closed 2026-10-20. Zalogowany użytkownik tworzy postać, generuje scenę po imieniu postaci zweryfikowaną przez sędziego (z limitem prób), przegląda galerię scen oraz edytuje i usuwa postaci i sceny — przy izolacji danych między kontami (F-01, F-02, S-01–S-05).
 
 ## Done
 
