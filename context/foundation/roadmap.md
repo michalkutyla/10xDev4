@@ -3,7 +3,7 @@ project: DoodleFam
 version: 1
 status: draft
 created: 2026-09-27
-updated: 2026-10-19
+updated: 2026-10-20
 prd_version: 1
 main_goal: speed
 top_blocker: time
@@ -47,7 +47,7 @@ Twórcy komiksowych „dzienników cwaniaczka” generują dziś obrazy w konsum
 | S-02 | #5    | generate-scene-by-name  | użytkownik opisuje scenę po imieniu postaci i dostaje obraz wygenerowany z jej referencją                                      | S-01, F-02    | US-01, FR-006, NFR (postęp)                           | done |
 | S-03 | #6    | judge-verified-scene    | użytkownik dostaje tylko obraz zaakceptowany przez sędziego albo komunikat o wyczerpaniu prób                                  | S-02          | US-01, FR-007, Guardrails (koszt)                     | done |
 | S-04 | #7    | scene-gallery           | użytkownik przegląda historię/galerię swoich wygenerowanych scen                                                               | S-02          | FR-004                                                | done |
-| S-05 | #4    | edit-delete-character   | użytkownik podmienia obraz referencyjny postaci albo usuwa postać                                                              | S-01          | FR-005                                                | in-progress |
+| S-05 | #4    | edit-delete-character   | użytkownik podmienia obraz referencyjny postaci albo usuwa postać                                                              | S-01          | FR-005                                                | done |
 
 ## Streams
 
@@ -164,7 +164,7 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Unknowns:**
   - Co dzieje się z wygenerowanymi scenami po usunięciu postaci (zostają / znikają)? — Owner: user. Block: no.
 - **Risk:** Konieczne, ale poza ścieżką pierwszej sceny — idzie równolegle, żeby nie opóźniać S-02/S-03.
-- **Status:** in-progress
+- **Status:** done
 
 ## Backlog Handoff
 
@@ -203,3 +203,4 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **S-02: użytkownik opisuje scenę po imieniu postaci i dostaje obraz wygenerowany z jej automatycznie dociągniętym obrazem referencyjnym, widząc ciągły sygnał postępu** — Archived 2026-10-09 → `context/archive/2026-10-03-generate-scene-by-name/`. Lesson: —.
 - **S-03: użytkownik dostaje tylko obraz zaakceptowany przez model-sędziego (po ewentualnych ponownych próbach), a po wyczerpaniu limitu prób — czytelny komunikat o niepowodzeniu** — Archived 2026-10-11 → `context/archive/2026-10-10-judge-verified-scene/`. Lesson: —.
 - **S-04: użytkownik przegląda historię/galerię swoich wygenerowanych scen** — Archived 2026-10-18 → `context/archive/2026-10-18-scene-gallery/`. Lesson: —.
+- **S-05: użytkownik podmienia obraz referencyjny postaci albo usuwa postać** — Archived 2026-10-20 → `context/archive/2026-10-18-edit-delete-character/`. Lesson: —.
