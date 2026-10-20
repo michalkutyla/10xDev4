@@ -1,0 +1,206 @@
+---
+// S-05: one character — current reference, replace image, rename, delete (blocked while it has scenes).
+// Every mutation is a form POST to /api/characters/<id>/…; `?confirm=delete` only changes what is rendered.
+import Layout from "@/layouts/Layout.astro";
+import Topbar from "@/components/Topbar.astro";
+import { CHARACTER_NOT_FOUND_MESSAGE, characterIdSchema } from "@/lib/character-routes";
+import { MAX_NAME_LENGTH, MAX_REFERENCE_BYTES, REFERENCE_MEDIA_TYPES } from "@/lib/characters-constants";
+import { createClient } from "@/lib/supabase";
+import { getCharacter } from "@/lib/services/characters";
+import { cn } from "@/lib/utils";
+import type { CharacterDetail } from "@/types";
+
+const error = Astro.url.searchParams.get("error");
+const confirmDelete = Astro.url.searchParams.get("confirm") === "delete";
+
+let character: CharacterDetail | null = null;
+let loadError: string | null = null;
+let notFound = false;
+
+const idParsed = characterIdSchema.safeParse(Astro.params.id);
+if (!idParsed.success) {
+  notFound = true;
+} else {
+  const supabase = createClient(Astro.request.headers, Astro.cookies);
+  if (!supabase) {
+    loadError = "Supabase is not configured.";
+  } else {
+    try {
+      character = await getCharacter(supabase, idParsed.data);
+      notFound = character === null;
+    } catch (err) {
+      // eslint-disable-next-line no-console -- the plan logs errors via console.error (Workers observability)
+      console.error("[characters/id] Failed to load character", {
+        characterId: idParsed.data,
+        message: err instanceof Error ? err.message : String(err),
+      });
+      loadError = "Could not load this character. Please refresh the page.";
+    }
+  }
+}
+
+if (notFound) {
+  Astro.response.status = 404;
+}
+
+const MAX_REFERENCE_MB = MAX_REFERENCE_BYTES / (1024 * 1024);
+const sceneLabel = (count: number) => `${count} ${count === 1 ? "scene" : "scenes"}`;
+
+const linkClass = "text-sm text-purple-300 transition-colors hover:text-purple-100 hover:underline";
+const inputClass =
+  "w-full min-w-0 rounded-lg border border-white/20 bg-white/10 px-3 py-2 text-sm text-white/80 transition-colors focus:ring-2 focus:ring-purple-400 focus:outline-none";
+const buttonClass =
+  "rounded-lg bg-purple-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-purple-500";
+const sectionTitleClass = "mb-3 text-lg font-semibold text-blue-100";
+---
+
+<Layout title={character ? character.name : CHARACTER_NOT_FOUND_MESSAGE}>
+  <div class="bg-cosmic min-h-screen p-4 sm:p-8">
+    <Topbar />
+
+    <div class="mx-auto max-w-3xl">
+      <section class="rounded-2xl border border-white/10 bg-white/10 p-4 text-white backdrop-blur-xl sm:p-8">
+        <a href="/characters" class:list={linkClass}>
+          ← All characters
+        </a>
+
+        {notFound ? (
+          <div class="mt-4">
+            <h1 class="mb-4 bg-gradient-to-r from-blue-200 to-purple-200 bg-clip-text text-2xl font-bold text-transparent">
+              {CHARACTER_NOT_FOUND_MESSAGE}
+            </h1>
+            <a href="/characters" class:list={linkClass}>
+              Back to your characters
+            </a>
+          </div>
+        ) : loadError || !character ? (
+          <p class="mt-4 rounded-lg border border-red-500/30 bg-red-900/30 px-3 py-2 text-sm text-red-300">
+            {loadError}
+          </p>
+        ) : (
+          <div class="mt-4 flex flex-col gap-6">
+            <h1 class="bg-gradient-to-r from-blue-200 to-purple-200 bg-clip-text text-2xl font-bold break-words text-transparent">
+              {character.name}
+            </h1>
+
+            {error && (
+              <p class="rounded-lg border border-red-500/30 bg-red-900/30 px-3 py-2 text-sm text-red-300">{error}</p>
+            )}
+
+            {character.imageUrl ? (
+              <img
+                src={character.imageUrl}
+                alt={`${character.name} reference`}
+                width="256"
+                height="256"
+                class="size-64 max-w-full rounded-lg object-cover"
+              />
+            ) : (
+              <div
+                class="flex size-64 max-w-full items-center justify-center rounded-lg bg-white/10 text-xs text-white/40"
+                aria-label={`${character.name} (image unavailable)`}
+                role="img"
+              >
+                No image
+              </div>
+            )}
+
+            <div>
+              <h2 class:list={sectionTitleClass}>Reference image</h2>
+              <form
+                method="POST"
+                action={`/api/characters/${character.id}/reference`}
+                enctype="multipart/form-data"
+                class="flex flex-col gap-3"
+              >
+                <div>
+                  <label for="reference" class="mb-1 block text-sm text-blue-100/80">
+                    New reference image
+                  </label>
+                  <input
+                    id="reference"
+                    name="reference"
+                    type="file"
+                    required
+                    accept={REFERENCE_MEDIA_TYPES.join(",")}
+                    class:list={cn(
+                      inputClass,
+                      "file:mr-3 file:rounded-md file:border-0 file:bg-white/15 file:px-2 file:py-1 file:text-white",
+                    )}
+                  />
+                  <p class="mt-1 text-xs text-blue-100/50">PNG, JPEG or WebP, up to {MAX_REFERENCE_MB} MB</p>
+                </div>
+                <button type="submit" class:list={cn(buttonClass, "self-start")}>
+                  Replace image
+                </button>
+              </form>
+            </div>
+
+            <div>
+              <h2 class:list={sectionTitleClass}>Name</h2>
+              <form
+                method="POST"
+                action={`/api/characters/${character.id}/name`}
+                class="flex flex-col gap-3 sm:flex-row sm:items-end"
+              >
+                <div class="min-w-0 flex-1">
+                  <label for="name" class="mb-1 block text-sm text-blue-100/80">
+                    Name
+                  </label>
+                  <input
+                    id="name"
+                    name="name"
+                    type="text"
+                    required
+                    maxlength={MAX_NAME_LENGTH}
+                    value={character.name}
+                    class:list={inputClass}
+                  />
+                </div>
+                <button type="submit" class:list={cn(buttonClass, "self-start sm:self-auto")}>
+                  Rename
+                </button>
+              </form>
+            </div>
+
+            <div>
+              <h2 class:list={sectionTitleClass}>Delete</h2>
+              {character.sceneCount > 0 ? (
+                <p class="text-sm text-blue-100/80">
+                  {character.name} has {sceneLabel(character.sceneCount)}. Delete them in the gallery first.
+                  <a href="/gallery" class:list={linkClass}>
+                    Open gallery →
+                  </a>
+                </p>
+              ) : confirmDelete ? (
+                <div class="flex flex-col gap-3 rounded-lg border border-red-500/30 bg-red-900/20 p-4">
+                  <p class="text-sm text-red-200">Delete {character.name}? This can't be undone.</p>
+                  <div class="flex flex-wrap items-center gap-4">
+                    <form method="POST" action={`/api/characters/${character.id}/delete`}>
+                      <button
+                        type="submit"
+                        class="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-red-500"
+                      >
+                        Delete {character.name}
+                      </button>
+                    </form>
+                    <a href={`/characters/${character.id}`} class:list={linkClass}>
+                      Cancel
+                    </a>
+                  </div>
+                </div>
+              ) : (
+                <a
+                  href={`/characters/${character.id}?confirm=delete`}
+                  class="text-sm text-red-300 transition-colors hover:text-red-200 hover:underline"
+                >
+                  Delete character
+                </a>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
+    </div>
+  </div>
+</Layout>

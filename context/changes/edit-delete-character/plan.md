@@ -363,28 +363,28 @@ None. The schema stays as it is. The block on deleting a character with scenes i
 
 #### Automated
 
-- [x] 1.1 Integration test passes against local Supabase: `npx vitest run tests/character-edit.test.ts`
-- [x] 1.2 Full test suite passes: `npm test`
-- [x] 1.3 Lint passes: `npm run lint`
-- [x] 1.4 Type check passes: `npx astro sync && npx astro check`
+- [x] 1.1 Integration test passes against local Supabase: `npx vitest run tests/character-edit.test.ts` — f8a1027
+- [x] 1.2 Full test suite passes: `npm test` — f8a1027
+- [x] 1.3 Lint passes: `npm run lint` — f8a1027
+- [x] 1.4 Type check passes: `npx astro sync && npx astro check` — f8a1027
 
 ### Phase 2: Character page and routes
 
 #### Automated
 
-- [ ] 2.1 Lint passes: `npm run lint`
-- [ ] 2.2 Type check passes: `npx astro sync && npx astro check`
-- [ ] 2.3 Production build succeeds: `npm run build`
-- [ ] 2.4 Existing tests still pass: `npm test`
-- [ ] 2.5 Auth smoke test still passes against a running server: `npm run smoke`
+- [x] 2.1 Lint passes: `npm run lint`
+- [x] 2.2 Type check passes: `npx astro sync && npx astro check`
+- [x] 2.3 Production build succeeds: `npm run build`
+- [x] 2.4 Existing tests still pass: `npm test`
+- [x] 2.5 Auth smoke test still passes against a running server: `npm run smoke`
 
 #### Manual
 
-- [ ] 2.6 From `/characters`, clicking a card opens its page with the current image and name.
-- [ ] 2.7 Replacing with a JPEG (when the current one is PNG) shows the new image after the redirect, and a 5 MB file shows the size error.
-- [ ] 2.8 Renaming works and the new name appears on `/characters`, `/scenes` (picker) and `/gallery`. Using another character's name shows the duplicate error.
-- [ ] 2.9 A character with scenes shows the scene count, a gallery link and no delete control. A character without scenes goes through "Delete character" → confirm → `/characters` without it, and "Cancel" returns to the page unchanged.
-- [ ] 2.10 `/characters/<random uuid>` and `/characters/not-a-uuid` show "Character not found" with HTTP 404. Signed out, `/characters/<id>` redirects to sign-in.
+- [x] 2.6 From `/characters`, clicking a card opens its page with the current image and name.
+- [x] 2.7 Replacing with a JPEG (when the current one is PNG) shows the new image after the redirect, and a 5 MB file shows the size error.
+- [x] 2.8 Renaming works and the new name appears on `/characters`, `/scenes` (picker) and `/gallery`. Using another character's name shows the duplicate error.
+- [x] 2.9 A character with scenes shows the scene count, a gallery link and no delete control. A character without scenes goes through "Delete character" → confirm → `/characters` without it, and "Cancel" returns to the page unchanged.
+- [x] 2.10 `/characters/<random uuid>` and `/characters/not-a-uuid` show "Character not found" with HTTP 404. Signed out, `/characters/<id>` redirects to sign-in.
 
 ### Phase 3: Scene delete in the gallery
 
