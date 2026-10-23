@@ -3,195 +3,181 @@ project: DoodleFam
 version: 1
 status: draft
 created: 2026-09-27
-updated: 2026-10-20
-prd_version: 1
+updated: 2026-10-23
+prd_version: 2
 main_goal: speed
-top_blocker: time
-milestone_id: first-verified-scene
-milestone_seq: 1
-milestone_status: done
+top_blocker: external
+milestone_id: multi-character-scenes
+milestone_seq: 2
+milestone_status: open
 ---
 
 # Roadmap: DoodleFam
 
-> Derived from `context/foundation/prd.md` (v1) + auto-researched codebase baseline.
-> Edit-in-place; archive when superseded.
+> Derived from `context/foundation/prd-v2.md` (v2, brownfield) + auto-researched codebase baseline.
+> Edit-in-place; the next milestone continues this file. Archive only when an independent roadmap replaces it.
 > Slices below are listed in dependency order. The "At a glance" table is the index.
+> Identyfikatory M-2 kontynuują numerację M-1 (F-03, S-06…), żeby nie myliły się z wpisami w `## Done`. `PRD refs` wskazują na `prd-v2.md`.
 
 ## Milestone
 
-**M-1: Pierwsza zweryfikowana scena** — Status: done
+**M-2: Sceny z wieloma postaciami** — Status: open
 
-- **Intent:** Zalogowany użytkownik tworzy postać z jednym obrazem referencyjnym, opisuje scenę po imieniu postaci i dostaje obraz, który przeszedł weryfikację zgodności wyglądu (z limitem prób) — przy pełnej izolacji danych między kontami.
-- **Source materials:** `context/foundation/prd.md` (v1)
+- **Intent:** Jedyny użytkownik wybiera od 1 do 5 postaci, opisuje scenę i dostaje obraz zaakceptowany dopiero wtedy, gdy każda postać przejdzie weryfikację wyglądu (w niezmienionym limicie prób); przy okazji aplikacja dostaje spójny, wesoły wygląd, a raport z researchu warstw rozstrzyga kierunek kolejnej roadmapy.
+- **Source materials:** `context/foundation/prd-v2.md` (v2)
 - **Done when:** every F-NN and S-NN below is `done`.
-- **Scope anchors:** FR-001, FR-002, FR-004, FR-005, FR-006, FR-007 (wszystkie konieczne), US-01, NFR (izolacja, sygnał postępu), Guardrails (izolacja, kontrola kosztów).
+- **Scope anchors:** FR-001, FR-002, FR-003, FR-004, FR-005, FR-007, FR-008, FR-009, FR-010, FR-011 (konieczne), US-01; FR-006 (opcjonalne) odłożone; Guardrails (istniejące sceny, izolacja, tylko zaakceptowane obrazy + limit prób).
 
 ## Vision recap
 
-Twórcy komiksowych „dzienników cwaniaczka” generują dziś obrazy w konsumenckich narzędziach, ale wygląd powracającej postaci dryfuje między generacjami i wymaga ręcznych poprawek. DoodleFam oddziela generowanie od oceny: osobny model-sędzia sprawdza zgodność wyglądu postaci z jej obrazem referencyjnym, zanim wynik trafi do użytkownika — tego pojedyncze zapytanie do chata nie robi.
+Najbardziej brakuje możliwości umieszczenia kilku postaci w jednej scenie; obecny wygląd to domyślny szablon, który ma zacząć wyglądać lepiej; a research ma odpowiedzieć, czy da się w miarę łatwo generować sceny z warstwami do ręcznej edycji. Wynik tego researchu zdecyduje, czy kolejna roadmapa pójdzie w ręczną edycję obrazków, czy w większą automatyzację i sprawdzanie jakości. Nie zmienia się główna obietnica produktu: do użytkownika trafia tylko obraz, na którym wygląd postaci przeszedł weryfikację — teraz każdej z wybranych postaci.
 
 ## North star
 
-**S-02: Użytkownik opisuje scenę po imieniu postaci i dostaje obraz wygenerowany z jej obrazem referencyjnym** — przy celu „szybkie dowiezienie” to najkrótsza droga do pierwszego obrazu ze spójną postacią; sędzia i limit prób (S-03) domykają pętlę zaraz potem.
+**S-06: Użytkownik wybiera dwie (do pięciu) postacie, opisuje scenę i dostaje obraz zaakceptowany dla każdej z nich** — to wprost główne kryterium sukcesu PRD v2, więc stoi zaraz za jedynym fundamentem, od którego zależy; przy celu „szybkie dowiezienie” wszystko inne idzie za nim albo równolegle.
 
-> „North star” (gwiazda przewodnia) oznacza tu najmniejszy slice end-to-end, którego dowiezienie udowadnia, że rdzeń produktu działa — dlatego stoi tak wcześnie, jak pozwalają jego wymagania wstępne.
+> „Gwiazda przewodnia” (north star) oznacza tu najmniejszy kawałek od początku do końca, którego dowiezienie udowadnia, że zmiana działa — dlatego stoi tak wcześnie, jak pozwalają jego wymagania wstępne.
 
 ## At a glance
 
-| ID   | Issue | Change ID               | Outcome (user can …)                                                                                                           | Prerequisites | PRD refs                                              | Status   |
-| ---- | ----- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------- | ----------------------------------------------------- | -------- |
-| F-01 | #1    | per-user-data-isolation | (foundation) wzorzec własności danych i prywatnych obrazów + test izolacji między kontami                                      | —             | NFR (izolacja), Guardrails (izolacja), Access Control | done |
-| F-02 | #2    | image-provider-spike    | (foundation) wybrany dostawca generacji z referencją i model-sędzia, potwierdzeni jednym wywołaniem z produkcyjnego środowiska | —             | FR-006, FR-007, Guardrails (koszt)                    | done |
-| S-01 | #3    | create-character        | użytkownik tworzy postać z imieniem i jednym obrazem referencyjnym i widzi listę swoich postaci                                | F-01          | FR-001, FR-002, FR-004                                | done |
-| S-02 | #5    | generate-scene-by-name  | użytkownik opisuje scenę po imieniu postaci i dostaje obraz wygenerowany z jej referencją                                      | S-01, F-02    | US-01, FR-006, NFR (postęp)                           | done |
-| S-03 | #6    | judge-verified-scene    | użytkownik dostaje tylko obraz zaakceptowany przez sędziego albo komunikat o wyczerpaniu prób                                  | S-02          | US-01, FR-007, Guardrails (koszt)                     | done |
-| S-04 | #7    | scene-gallery           | użytkownik przegląda historię/galerię swoich wygenerowanych scen                                                               | S-02          | FR-004                                                | done |
-| S-05 | #4    | edit-delete-character   | użytkownik podmienia obraz referencyjny postaci albo usuwa postać                                                              | S-01          | FR-005                                                | done |
+| ID   | Change ID                    | Outcome (user can …)                                                                                                     | Prerequisites | PRD refs                              | Status   |
+| ---- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------- | ------------------------------------- | -------- |
+| F-03 | multi-reference-spike        | (foundation) potwierdzone, ile postaci (2–5) generator utrzymuje spójnie w jednej próbie i jak sędzia ocenia każdą osobno | —             | FR-001, FR-002, Open Questions 1–2    | ready    |
+| S-06 | multi-character-scene        | użytkownik wybiera od 1 do 5 postaci i dostaje obraz zaakceptowany dla każdej z nich                                     | F-03          | US-01, FR-001, FR-002, FR-010         | proposed |
+| S-07 | multi-character-gallery      | użytkownik widzi w galerii sceny z odwołaniem do wszystkich postaci i zarządza nimi jak dziś                             | S-06          | FR-003, FR-004, FR-008, FR-009        | proposed |
+| S-08 | failed-characters-message    | użytkownik po wyczerpaniu prób widzi, które postacie nie przeszły weryfikacji                                            | S-06          | FR-011                                | proposed |
+| S-09 | drawing-look                 | użytkownik widzi na wszystkich stronach spójny, jaśniejszy, wesoły wygląd kojarzący się z rysowaniem                     | —             | FR-005                                | ready    |
+| S-10 | layers-research              | autor dostaje krótki raport z rekomendacją o scenach z warstwami, oparty na krótkim eksperymencie                       | —             | FR-007                                | ready    |
 
 ## Streams
 
 Navigation aid — groups items that share a Prerequisites chain. Canonical ordering still lives in the dependency graph below; this table is the proposed reading order across parallel tracks.
 
-| Stream | Theme               | Chain                             | Note                                                                               |
-| ------ | ------------------- | --------------------------------- | ---------------------------------------------------------------------------------- |
-| A      | Postacie i izolacja | `F-01` → `S-01` → `S-05`          | Daje dane wejściowe dla generacji; S-05 może iść równolegle z całym strumieniem B. |
-| B      | Pętla generowania   | `F-02` → `S-02` → `S-03` → `S-04` | Dołącza do strumienia A w `S-01`; S-03 i S-04 mogą iść równolegle.                 |
+| Stream | Theme              | Chain                                 | Note                                                                                   |
+| ------ | ------------------ | ------------------------------------- | -------------------------------------------------------------------------------------- |
+| A      | Wiele postaci      | `F-03` → `S-06` → `S-07` → `S-08`     | Ścieżka gwiazdy przewodniej; S-07 i S-08 mogą iść równolegle po S-06.                  |
+| B      | Wygląd             | `S-09`                                | Niezależny od A; przy „szybkim dowiezieniu” idzie równolegle, nie przed gwiazdą.       |
+| C      | Research warstw    | `S-10`                                | Niezależny; jego wynik zasila wybór kolejnego kamienia milowego, nie M-2.              |
 
 ## Baseline
 
-What's already in place in the codebase as of `2026-09-27` (auto-researched + user-confirmed).
+What's already in place in the codebase as of `2026-10-23` (auto-researched + user-confirmed).
 Foundations below assume these are present and do NOT re-scaffold them.
 
-- **Frontend:** present — Astro + React + Tailwind + shadcn/ui, layout i strona startowa (`src/layouts/Layout.astro`).
-- **Backend / API:** partial — trasy API tylko dla auth (`src/pages/api/auth/*`); brak endpointów domenowych i integracji z modelem AI.
-- **Data:** partial — klient bazy jest (`src/lib/supabase.ts`); brak migracji, tabel domenowych, polityk dostępu i magazynu obrazów.
-- **Auth:** present — rejestracja/logowanie/wylogowanie, middleware chroniący trasy (`src/middleware.ts`).
-- **Deploy / infra:** present — Worker `doodle-fam` wdrożony (`wrangler.jsonc`, `context/deployment/deploy-plan.md`), CI z lintem, typecheckiem, buildem i smoke testem (`.github/workflows/ci.yml`).
-- **Observability:** partial — włączona obserwowalność platformy (`wrangler.jsonc`) i `wrangler tail`; brak śledzenia błędów i kosztów generacji.
+- **Frontend:** partial — Astro + React + Tailwind + shadcn/ui, ale domyślne tokeny wyglądu (`src/styles/global.css`) i jeden wspólny komponent (`src/components/ui/button.tsx`); strony stylowane ręcznie — brak wspólnego systemu wyglądu pod FR-005.
+- **Backend / API:** present — trasy domenowe postaci, scen i galerii (`src/pages/api/characters/*`, `src/pages/api/scenes/*`); pętla generowania i weryfikacji z limitem prób — ale generator i sędzia przyjmują jedną referencję (`src/lib/services/ai/imageGenerator.ts:22`, `src/lib/services/ai/judge.ts:92`).
+- **Data:** partial — postacie, sceny i próby z izolacją kont i testem izolacji; scena wskazuje dokładnie jedną postać (`src/lib/services/scenes.ts:87`), więc wiele postaci w scenie wymaga zmiany modelu.
+- **Auth:** present — logowanie, middleware chroniący trasy (`src/middleware.ts`).
+- **Deploy / infra:** present — Worker, CI (lint, typy, build, test izolacji, smoke) (`.github/workflows/ci.yml`); testy e2e tylko lokalnie.
+- **Observability:** partial — logi platformy + `console.error`; brak śledzenia kosztów i błędów generowania.
 
 ## Foundations
 
-### F-01: Izolacja danych i obrazów per użytkownik
+### F-03: Spike wieloreferencyjny
 
-- **Outcome:** (foundation) istnieje minimalny wzorzec własności rekordów i prywatnych plików obrazów (każdy rekord/plik należy do jednego użytkownika i jest dostępny tylko dla niego) oraz automatyczny test weryfikujący, że drugie konto nie widzi danych pierwszego.
-- **Change ID:** per-user-data-isolation
-- **PRD refs:** NFR (izolacja), Guardrails (izolacja), Access Control
-- **Unlocks:** S-01 (pierwszy zapis postaci i obrazu), S-02 i S-04 (sceny dziedziczą ten sam wzorzec); ścieżka weryfikacji „brak wycieku między kontami” dla każdego kolejnego slice'a
+- **Outcome:** (foundation) jedno wywołanie generatora z 2–5 referencjami i ocena sędziego dla każdej postaci osobno działają z produkcyjnego środowiska; wiadomo, przy ilu postaciach wygląd się utrzymuje i ile kosztuje próba przy N postaciach.
+- **Change ID:** multi-reference-spike
+- **PRD refs:** FR-001, FR-002, Open Questions 1–2
+- **Unlocks:** S-06 (gwiazda przewodnia); rozstrzyga Open Roadmap Questions 1 i 2 (limit 5 postaci, dostawca a kilka referencji)
 - **Prerequisites:** —
-- **Parallel with:** F-02
-- **Blockers:** —
-- **Unknowns:** —
-- **Risk:** Stoi pierwszy, bo izolacja to guardrail z PRD — dopisywana po fakcie łatwo zostawia dziurę; zakres to wzorzec + test, NIE kompletny model danych (tabele postaci/scen powstają w S-01/S-02).
-- **Status:** done
-
-### F-02: Spike dostawcy generacji obrazu i modelu-sędziego
-
-- **Outcome:** (foundation) wybrany jest dostawca generacji obrazu przyjmujący obraz referencyjny oraz model-sędzia oceniający zgodność wyglądu; jedno wywołanie każdego z nich działa z produkcyjnego środowiska uruchomieniowego w granicach jego limitów (czas, pamięć), a koszt pojedynczej próby jest znany.
-- **Change ID:** image-provider-spike
-- **PRD refs:** FR-006, FR-007, Guardrails (koszt)
-- **Unlocks:** S-02, S-03; redukuje niewiadomą „który dostawca zachowuje wygląd postaci z jednej referencji” oraz ryzyko limitu pamięci przy kilku obrazach naraz (`infrastructure.md`)
-- **Prerequisites:** —
-- **Parallel with:** F-01, S-01, S-05
+- **Parallel with:** S-09, S-10
 - **Blockers:** —
 - **Unknowns:**
-  - Który dostawca generacji i który model-sędzia? — Owner: user. Block: no (rozstrzygnięcie to cel tego spike'a).
-  - Czy limit pamięci środowiska wystarcza na referencję + wygenerowany obraz w jednym żądaniu? — Owner: user. Block: no.
-- **Risk:** Integracja AI to największa niewiadoma przy celu „szybkie dowiezienie”; spike równolegle z F-01/S-01 zdejmuje ją zanim S-02 zostanie zaplanowany na złym założeniu.
-- **Status:** done
+  - Jeśli obecny dostawca nie utrzymuje spójności przy kilku referencjach — zmiana dostawcy czy obniżenie limitu? — Owner: user. Block: no.
+- **Risk:** Główne ryzyko M-2 jest zewnętrzne (możliwości dostawcy); sprawdzenie go jednym wywołaniem, zanim S-06 zmieni model danych i pętlę, chroni przed przebudową w połowie.
+- **Status:** ready
 
 ## Slices
 
-### S-01: Tworzenie postaci z obrazem referencyjnym
+### S-06: Scena z wieloma postaciami
 
-- **Outcome:** użytkownik tworzy postać z imieniem i dokładnie jednym obrazem referencyjnym wyglądu i widzi listę swoich postaci
-- **Change ID:** create-character
-- **PRD refs:** FR-001, FR-002, FR-004
-- **Prerequisites:** F-01
-- **Parallel with:** F-02
+- **Outcome:** użytkownik wybiera w generatorze od 1 do 5 postaci, opisuje scenę i dostaje obraz zaakceptowany dopiero wtedy, gdy każda z postaci przejdzie weryfikację wyglądu, w niezmienionym limicie prób; istniejące sceny zostają scenami z jedną postacią.
+- **Change ID:** multi-character-scene
+- **PRD refs:** US-01, FR-001, FR-002, FR-010
+- **Prerequisites:** F-03
+- **Parallel with:** S-09, S-10
 - **Blockers:** —
 - **Unknowns:**
-  - Limit rozmiaru/formatu obrazu referencyjnego (wpływa na pamięć przy generacji)? — Owner: user. Block: no.
-- **Risk:** Konto (FR-001) już działa w baseline — slice tylko chroni nowe strony postaci logowaniem; lista postaci to minimalna część FR-004, galeria scen idzie w S-04.
-- **Status:** done
+  - Ostateczny limit postaci (5 albo mniej) — wynika z F-03. — Owner: user. Block: no.
+- **Risk:** Zmienia regułę domenową i model sceny naraz; izolacja kont i „tylko zaakceptowane obrazy” muszą przetrwać zmianę modelu, a stare sceny nie mogą zniknąć.
+- **Status:** proposed
 
-### S-02: Generowanie sceny po imieniu postaci
+### S-07: Galeria i zarządzanie przy wielu postaciach
 
-- **Outcome:** użytkownik opisuje scenę po imieniu postaci i dostaje obraz wygenerowany z jej automatycznie dociągniętym obrazem referencyjnym, widząc ciągły sygnał postępu
-- **Change ID:** generate-scene-by-name
-- **PRD refs:** US-01, FR-006, NFR (postęp)
-- **Prerequisites:** S-01, F-02
-- **Parallel with:** S-05
-- **Blockers:** —
-- **Unknowns:**
-  - Kolizja imion postaci (Open Roadmap Question 1) — Owner: user. Block: no.
-- **Risk:** Najwcześniejszy dowód wartości produktu; świadomie bez sędziego (decyzja z wywiadu), więc do czasu S-03 wynik nie spełnia jeszcze pełnego kryterium sukcesu.
-- **Status:** done
-
-### S-03: Weryfikacja sędzią z limitem prób
-
-- **Outcome:** użytkownik dostaje tylko obraz zaakceptowany przez model-sędziego (po ewentualnych ponownych próbach), a po wyczerpaniu limitu prób — czytelny komunikat o niepowodzeniu
-- **Change ID:** judge-verified-scene
-- **PRD refs:** US-01, FR-007, Guardrails (koszt)
-- **Prerequisites:** S-02
-- **Parallel with:** S-04, S-05
-- **Blockers:** —
-- **Unknowns:**
-  - Ile prób na scenę i jaki próg akceptacji sędziego? — Owner: user. Block: no.
-- **Risk:** Domyka główne kryterium sukcesu; limit prób musi być egzekwowany po stronie serwera, inaczej odświeżenie strony resetuje budżet i koszty wymykają się spod kontroli.
-- **Status:** done
-
-### S-04: Galeria wygenerowanych scen
-
-- **Outcome:** użytkownik przegląda historię/galerię swoich wygenerowanych scen
-- **Change ID:** scene-gallery
-- **PRD refs:** FR-004
-- **Prerequisites:** S-02
-- **Parallel with:** S-03, S-05
+- **Outcome:** użytkownik widzi w galerii przy scenie z kilkoma postaciami to, co teraz, z odwołaniem do wszystkich postaci; tworzenie, edycja i usuwanie postaci oraz usuwanie scen działają jak dziś, a postaci nie da się usunąć, dopóki występuje w jakiejkolwiek scenie.
+- **Change ID:** multi-character-gallery
+- **PRD refs:** FR-003, FR-004, FR-008, FR-009
+- **Prerequisites:** S-06
+- **Parallel with:** S-08, S-09, S-10
 - **Blockers:** —
 - **Unknowns:** —
-- **Risk:** Wymaga zapisanych scen z S-02; niezależny od sędziego, więc może iść równolegle z S-03.
-- **Status:** done
+- **Risk:** Głównie ochrona zachowanego zachowania (blokada usuwania, zmiana nazwy widoczna przy starych scenach) po zmianie modelu z S-06.
+- **Status:** proposed
 
-### S-05: Edycja i usuwanie postaci
+### S-08: Komunikat o postaciach, które nie przeszły
 
-- **Outcome:** użytkownik podmienia obraz referencyjny postaci albo usuwa postać
-- **Change ID:** edit-delete-character
-- **PRD refs:** FR-005
-- **Prerequisites:** S-01
-- **Parallel with:** F-02, S-02, S-03, S-04
+- **Outcome:** użytkownik po wyczerpaniu limitu prób dostaje czytelny komunikat zamiast obrazu, który przy scenie z kilkoma postaciami wskazuje, które postacie nie przeszły weryfikacji.
+- **Change ID:** failed-characters-message
+- **PRD refs:** FR-011
+- **Prerequisites:** S-06
+- **Parallel with:** S-07, S-09, S-10
 - **Blockers:** —
-- **Unknowns:**
-  - Co dzieje się z wygenerowanymi scenami po usunięciu postaci (zostają / znikają)? — Owner: user. Block: no.
-- **Risk:** Konieczne, ale poza ścieżką pierwszej sceny — idzie równolegle, żeby nie opóźniać S-02/S-03.
-- **Status:** done
+- **Unknowns:** —
+- **Risk:** Przy 4–5 postaciach wyczerpanie prób będzie częste (świadomie zaakceptowane w PRD), więc komunikat jest tym, co użytkownik zobaczy najczęściej przy dużych scenach.
+- **Status:** proposed
+
+### S-09: Wygląd kojarzący się z rysowaniem
+
+- **Outcome:** użytkownik widzi na wszystkich stronach spójny wygląd — jaśniejszy, bardziej wesoły, kojarzący się z rysowaniem — zamiast domyślnego szablonu.
+- **Change ID:** drawing-look
+- **PRD refs:** FR-005
+- **Prerequisites:** —
+- **Parallel with:** F-03, S-06, S-07, S-08, S-10
+- **Blockers:** —
+- **Unknowns:** —
+- **Risk:** Dotyka wszystkich stron, w tym tych, które zmieniają S-06/S-07; robiony równolegle może wymagać drobnego dopasowania zmienionych stron (Open Roadmap Question 4).
+- **Status:** ready
+
+### S-10: Raport o scenach z warstwami
+
+- **Outcome:** autor dostaje krótki raport z rekomendacją, czy da się w miarę łatwo dobudować generowanie scen z warstwami do ręcznej edycji (w UI aplikacji albo w osobnym programie), oparty na krótkim eksperymencie.
+- **Change ID:** layers-research
+- **PRD refs:** FR-007
+- **Prerequisites:** —
+- **Parallel with:** F-03, S-06, S-07, S-08, S-09
+- **Blockers:** —
+- **Unknowns:** —
+- **Risk:** Research bez granic może zjeść czas na gwiazdę przewodnią; PRD wyklucza dostarczanie funkcji warstw w v2, więc wynikiem jest tylko raport.
+- **Status:** ready
 
 ## Backlog Handoff
 
-| Roadmap ID | Issue | Change ID               | Suggested issue title                                       | Ready for `/10x-plan` | Notes                                   |
-| ---------- | ----- | ----------------------- | ----------------------------------------------------------- | --------------------- | --------------------------------------- |
-| F-01       | #1    | per-user-data-isolation | Wzorzec izolacji danych i obrazów + test międzykontowy      | yes                   | Run `/10x-plan per-user-data-isolation` |
-| F-02       | #2    | image-provider-spike    | Spike: dostawca generacji z referencją i model-sędzia       | yes                   | Run `/10x-plan image-provider-spike`    |
-| S-01       | #3    | create-character        | Tworzenie postaci z jednym obrazem referencyjnym + lista    | no                    | Czeka na F-01                           |
-| S-02       | #5    | generate-scene-by-name  | Generowanie sceny po imieniu postaci ze wskaźnikiem postępu | no                    | Czeka na S-01, F-02                     |
-| S-03       | #6    | judge-verified-scene    | Weryfikacja sędzią z serwerowym limitem prób                | no                    | Czeka na S-02                           |
-| S-04       | #7    | scene-gallery           | Galeria/historia wygenerowanych scen                        | no                    | Czeka na S-02                           |
-| S-05       | #4    | edit-delete-character   | Edycja obrazu referencyjnego i usuwanie postaci             | no                    | Czeka na S-01                           |
+| Roadmap ID | Change ID                 | Suggested issue title                                         | Ready for `/10x-plan` | Notes                                  |
+| ---------- | ------------------------- | ------------------------------------------------------------- | --------------------- | -------------------------------------- |
+| F-03       | multi-reference-spike     | Spike: generator i sędzia z 2–5 referencjami                  | yes                   | Run `/10x-plan multi-reference-spike`  |
+| S-06       | multi-character-scene     | Scena z wieloma postaciami (każda musi przejść sędziego)      | no                    | Czeka na F-03                          |
+| S-07       | multi-character-gallery   | Galeria i zarządzanie postaciami przy scenach wielopostaciowych | no                  | Czeka na S-06                          |
+| S-08       | failed-characters-message | Komunikat wskazujący postacie, które nie przeszły weryfikacji | no                    | Czeka na S-06                          |
+| S-09       | drawing-look              | Spójny, wesoły wygląd wszystkich stron                        | yes                   | Run `/10x-plan drawing-look`           |
+| S-10       | layers-research           | Research: sceny z warstwami do ręcznej edycji — raport        | yes                   | Run `/10x-plan layers-research`        |
 
 ## Open Roadmap Questions
 
-1. **Jak system rozstrzyga dopasowanie postaci do imienia, gdy użytkownik ma więcej niż jedną postać o tej samej nazwie?** — Owner: user. Block: no (dotyczy S-02; nie blokuje pierwszego przebiegu, dopóki użytkownik unika duplikatów nazw).
-2. **Co z trwającą generacją, gdy użytkownik zamknie kartę?** Pętla żyje tylko tak długo jak połączenie, a dostawca AI nalicza koszt dalej (`infrastructure.md`). — Owner: user. Block: no (dotyczy S-02, S-03).
-3. **Jaki jest akceptowalny koszt jednej sceny (a więc górny limit prób)?** — Owner: user. Block: no (dotyczy S-03; F-02 dostarcza koszt pojedynczej próby).
+1. **Czy limit 5 postaci w scenie się utrzyma?** — Owner: user. Block: no (FR-001 zakłada max 5; do korekty po pierwszych próbach, jeśli spójność wyglądu spada). Rozstrzyga F-03.
+2. **Czy obecny dostawca generowania obrazów przyjmuje do 5 obrazów referencyjnych w jednej próbie?** — Owner: user. Block: no (warunek FR-001/FR-002; do potwierdzenia przed planowaniem). Rozstrzyga F-03.
+3. **Jaka jest kluczowa architektura i stack obecnego systemu?** — Owner: user. Block: no (sesja v2 nie opisała stacku; wymagane w Current System Overview). Częściowo odpowiedziane w `## Baseline` i `context/foundation/tech-stack.md`.
+4. **Czy nowy wygląd (S-09) robić przed, równolegle czy po zmianach stron generatora i galerii (S-06/S-07)?** — Owner: user. Block: no (S-09 nie zależy od nich; równolegle grozi drobnym dopasowaniem zmienionych stron, po — opóźnia FR-005).
+5. **Co z trwającą generacją, gdy użytkownik zamknie kartę?** Pętla żyje tylko tak długo jak połączenie, a dostawca AI nalicza koszt dalej (`infrastructure.md`). — Owner: user. Block: no (przeniesione z M-1; przy kilku postaciach generacja trwa dłużej — dotyczy S-06).
 
 ## Parked
 
-- **Weryfikacja stylu rysunkowego (FR-008)** — Why parked: PRD §Non-Goals.
-- **Weryfikacja humoru/konwencji „cwaniaczka” (FR-009)** — Why parked: PRD §Non-Goals; ryzyko nieproporcjonalnego strojenia promptu.
-- **Konfigurowalny styl per użytkownik (FR-003)** — Why parked: PRD §Non-Goals; MVP działa z jednym domyślnym stylem.
-- **Publiczne udostępnianie/eksport dziennika** — Why parked: PRD §Non-Goals.
-- **Wiele obrazów referencyjnych na postać** — Why parked: PRD FR-002 — rozszerzenie po pierwszym kamieniu milowym.
-- **Generowanie w tle (poza żądaniem użytkownika)** — Why parked: tech-stack zakłada synchroniczną pętlę w MVP; wraca, jeśli Open Roadmap Question 2 okaże się krytyczne; cel „szybkie dowiezienie” + ryzyko „czas”.
+- **Czytelność na telefonie (FR-006, opcjonalne)** — Why parked: cel „szybkie dowiezienie” odkłada to, co niekonieczne; wraca po S-09 (spójny wygląd może ją przynieść niemal za darmo; NFR: ok. 400 px bez przewijania w bok).
+- **Edycja warstw / ręczna edycja obrazów** — Why parked: PRD v2 §Non-Goals; v2 daje tylko raport (S-10).
+- **Weryfikacja stylu i humoru** — Why parked: PRD v2 §Non-Goals.
+- **Wiele referencji na postać** — Why parked: PRD v2 §Non-Goals.
+- **Usuwanie hurtowe / nowe zasady usuwania** — Why parked: PRD v2 §Non-Goals.
+- **Publiczne udostępnianie/eksport dziennika** — Why parked: PRD v1 §Non-Goals, nadal poza zakresem.
+- **Generowanie w tle (poza żądaniem użytkownika)** — Why parked: synchroniczna pętla zostaje; wraca, jeśli Open Roadmap Question 5 okaże się krytyczne.
 
 ## Milestone History
 
