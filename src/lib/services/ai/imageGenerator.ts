@@ -1,4 +1,4 @@
-// Scene generator: one reference image + one scene description -> one image of the same character.
+// Scene generator: 1-5 named reference images + one scene description -> one image of the same character(s).
 
 import type { GeneratedImage } from "../../../types";
 import { AiProviderError, fromBase64, isRecord, openRouterRequest, toDataUrl, type ImageInput } from "./openrouter";
@@ -10,7 +10,11 @@ export const DEFAULT_GENERATOR_MODEL: GeneratorModel = "openai/gpt-image-2.5-fla
 
 const GENERATE_TIMEOUT_MS = 120_000;
 
+/** Upper bound on references per scene (F-03 spike; S-06 decides the product limit). */
+export const MAX_SCENE_CHARACTERS = 5;
+
 // PRD: one default style for the MVP — black-and-white diary-comic line art.
+// Single-character prompt: must stay byte-identical (pinned by the production loop and its tests).
 const PROMPT_PREFIX =
   "Draw the exact character shown in the reference image in the scene described below. " +
   "Keep the character's appearance identical to the reference: same hair, face, eyes, skin, outfit, " +
@@ -18,8 +22,28 @@ const PROMPT_PREFIX =
   "white paper, no colour fills and no shading. " +
   "Scene: ";
 
+/** Multi-character prompt prefix: names each reference in `input_references` order, then the scene. */
+function multiCharacterPromptPrefix(names: readonly string[]): string {
+  const imageNames = names.map((name, index) => `Image ${index + 1} is ${name}`).join(", ");
+  return (
+    `Draw the exact ${names.length} characters shown in the ${names.length} reference images together in the scene described below. ` +
+    `The reference images are in this order: ${imageNames}. ` +
+    "Keep every character's appearance identical to their own reference: same hair, face, eyes, skin, outfit, " +
+    "accessories and body proportions; do not mix features between characters. Use a simple hand-drawn " +
+    "diary-comic doodle style for every character: black ink lines on white paper, no colour fills and no shading. " +
+    "Scene: "
+  );
+}
+
+/** One character in a scene: its name (used in the multi-character prompt) and its reference image. */
+export interface CharacterReference {
+  name: string;
+  image: ImageInput;
+}
+
 export interface GenerateSceneInput {
-  reference: ImageInput;
+  /** 1 to `MAX_SCENE_CHARACTERS` references; `input_references` follows this order. */
+  references: CharacterReference[];
   scenePrompt: string;
   model?: GeneratorModel;
   apiKey: string;
@@ -33,19 +57,27 @@ function modelOptions(model: GeneratorModel): Record<string, string> {
 }
 
 export async function generateScene({
-  reference,
+  references,
   scenePrompt,
   model = DEFAULT_GENERATOR_MODEL,
   apiKey,
   baseUrl,
 }: GenerateSceneInput): Promise<GeneratedImage> {
+  if (references.length < 1 || references.length > MAX_SCENE_CHARACTERS) {
+    throw new AiProviderError(
+      "invalid_request",
+      `generateScene takes 1 to ${MAX_SCENE_CHARACTERS} references, got ${references.length}`,
+    );
+  }
+  const prefix =
+    references.length === 1 ? PROMPT_PREFIX : multiCharacterPromptPrefix(references.map((ref) => ref.name));
   const startedAt = Date.now();
   const { json, costUsd } = await openRouterRequest(
     "/images",
     {
       model,
-      prompt: PROMPT_PREFIX + scenePrompt,
-      input_references: [{ type: "image_url", image_url: { url: toDataUrl(reference) } }],
+      prompt: prefix + scenePrompt,
+      input_references: references.map((ref) => ({ type: "image_url", image_url: { url: toDataUrl(ref.image) } })),
       aspect_ratio: "1:1",
       ...modelOptions(model),
     },

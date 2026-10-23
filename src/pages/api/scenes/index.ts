@@ -30,6 +30,8 @@ const PROVIDER_ERRORS: Record<AiErrorKind, { status: number; kind: string; messa
   auth: { status: 502, kind: "generation_failed", message: GENERATION_FAILED_MESSAGE },
   upstream: { status: 502, kind: "generation_failed", message: GENERATION_FAILED_MESSAGE },
   bad_response: { status: 502, kind: "generation_failed", message: GENERATION_FAILED_MESSAGE },
+  // Not reachable here (one reference per scene); a programming error, so a generic failure.
+  invalid_request: { status: 502, kind: "generation_failed", message: GENERATION_FAILED_MESSAGE },
 };
 
 const SERVICE_ERRORS: Record<GenerateSceneErrorKind, { status: number; kind: string; message: string }> = {

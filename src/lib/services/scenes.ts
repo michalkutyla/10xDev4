@@ -195,7 +195,13 @@ export async function generateSceneForCharacter(
   const generation = await runVerifiedGeneration(
     {
       generate: (ref, scenePrompt) =>
-        generateScene({ reference: ref, scenePrompt, model: DEFAULT_GENERATOR_MODEL, apiKey, baseUrl }),
+        generateScene({
+          references: [{ name: character.name, image: ref }],
+          scenePrompt,
+          model: DEFAULT_GENERATOR_MODEL,
+          apiKey,
+          baseUrl,
+        }),
       judge: (ref, candidate) => judgeScene({ reference: ref, candidate, apiKey, baseUrl }),
       attempts: supabaseAttemptStore(supabase),
       now: () => new Date(),

@@ -8,7 +8,9 @@ export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 
 const COST_LOOKUP_TIMEOUT_MS = 10_000;
 
-export type AiErrorKind = "auth" | "rate_limit" | "content_filtered" | "timeout" | "bad_response" | "upstream";
+/** `invalid_request`: the caller passed input the service refuses before any provider call (e.g. reference count). */
+export type AiErrorKind =
+  "auth" | "rate_limit" | "content_filtered" | "timeout" | "bad_response" | "upstream" | "invalid_request";
 
 export class AiProviderError extends Error {
   readonly kind: AiErrorKind;

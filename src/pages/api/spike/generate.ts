@@ -86,7 +86,12 @@ export const POST: APIRoute = async ({ request, locals }) => {
 
   try {
     const reference = { bytes: new Uint8Array(await referenceFile.arrayBuffer()), mediaType: referenceFile.type };
-    const image = await generateScene({ reference, scenePrompt, model: generatorModel, apiKey });
+    const image = await generateScene({
+      references: [{ name: referenceFile.name || "Character", image: reference }],
+      scenePrompt,
+      model: generatorModel,
+      apiKey,
+    });
     const judged = await judgeScene({
       reference,
       candidate: { bytes: image.bytes, mediaType: image.mediaType },

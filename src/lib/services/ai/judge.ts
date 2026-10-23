@@ -48,6 +48,27 @@ const INSTRUCTION = [
   "Finish with a one-sentence summary.",
 ].join("\n");
 
+/**
+ * Multi-character variant (F-03): the candidate may show several characters; only the figure matching Image 1 is
+ * evaluated. Same checklist and schema as `INSTRUCTION`; only the framing differs.
+ */
+function multiCharacterInstruction({ characterName, otherCharacterCount }: MultiCharacterJudging): string {
+  return [
+    "The first image above is Image 1 (REFERENCE). The second image above is Image 2 (CANDIDATE).",
+    `Image 1 (REFERENCE) shows one character, ${characterName}. Image 2 (CANDIDATE) is a scene that may show several characters: ` +
+      `${characterName} and ${otherCharacterCount} other character${otherCharacterCount === 1 ? "" : "s"}.`,
+    `First locate the one figure in Image 2 (CANDIDATE) that is ${characterName}, i.e. the figure that best matches the character in Image 1 (REFERENCE). ` +
+      "Evaluate ONLY that figure; ignore every other character in the candidate, and do not borrow features from them.",
+    `If no figure in Image 2 (CANDIDATE) matches ${characterName}, do not answer \`match\` for ${CRITICAL_FEATURES.join(", ")}: answer \`mismatch\` and say in the evidence that ${characterName} was not found.`,
+    "Decide, feature by feature, whether that figure has the same appearance as the character in Image 1 (REFERENCE).",
+    "Ignore pose, facial expression, background, lighting and composition: they are expected to differ.",
+    "Also ignore objects the character holds or interacts with in either image: the scene decides those, they are not part of the character's appearance.",
+    "For each feature answer `match`, `mismatch`, or `not_visible` (the feature cannot be seen on that figure in the candidate), with a short evidence sentence:",
+    ...JUDGE_FEATURES.map((feature) => `- ${feature}: ${FEATURE_DESCRIPTIONS[feature]}`),
+    "Finish with a one-sentence summary.",
+  ].join("\n");
+}
+
 const checkJsonSchema = {
   type: "object",
   properties: {
@@ -88,9 +109,18 @@ const judgeResponseSchema = z.object({
   summary: z.string(),
 });
 
+/** Tells the judge the candidate shows several characters and which one Image 1 is. */
+export interface MultiCharacterJudging {
+  characterName: string;
+  /** How many other characters the candidate is expected to show besides `characterName`. */
+  otherCharacterCount: number;
+}
+
 export interface JudgeSceneInput {
   reference: ImageInput;
   candidate: ImageInput;
+  /** Absent: the single-character instruction (request identical to S-03). */
+  multiCharacter?: MultiCharacterJudging;
   apiKey: string;
   /** See `OpenRouterRequestOptions.baseUrl`. */
   baseUrl?: string;
@@ -124,7 +154,14 @@ function parseJudgeContent(json: Record<string, unknown>): z.infer<typeof judgeR
   return result.data;
 }
 
-export async function judgeScene({ reference, candidate, apiKey, baseUrl }: JudgeSceneInput): Promise<JudgeResult> {
+export async function judgeScene({
+  reference,
+  candidate,
+  multiCharacter,
+  apiKey,
+  baseUrl,
+}: JudgeSceneInput): Promise<JudgeResult> {
+  const instruction = multiCharacter ? multiCharacterInstruction(multiCharacter) : INSTRUCTION;
   const startedAt = Date.now();
   const { json, costUsd } = await openRouterRequest(
     "/chat/completions",
@@ -137,7 +174,7 @@ export async function judgeScene({ reference, candidate, apiKey, baseUrl }: Judg
           content: [
             { type: "image_url", image_url: { url: toDataUrl(reference) } },
             { type: "image_url", image_url: { url: toDataUrl(candidate) } },
-            { type: "text", text: INSTRUCTION },
+            { type: "text", text: instruction },
           ],
         },
       ],

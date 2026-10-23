@@ -2,7 +2,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { generateScene } from "../src/lib/services/ai/imageGenerator";
+import { generateScene, MAX_SCENE_CHARACTERS } from "../src/lib/services/ai/imageGenerator";
 import { computeVerdict, JUDGE_FEATURES, judgeScene } from "../src/lib/services/ai/judge";
 import { AiProviderError, openRouterRequest } from "../src/lib/services/ai/openrouter";
 import type { FeatureCheck, JudgeFeature } from "../src/types";
@@ -12,6 +12,7 @@ const REFERENCE = { bytes: new Uint8Array([1, 2, 3, 4]), mediaType: "image/png" 
 const REFERENCE_DATA_URL = "data:image/png;base64,AQIDBA==";
 const CANDIDATE = { bytes: new Uint8Array([5, 6, 7]), mediaType: "image/webp" };
 const CANDIDATE_DATA_URL = "data:image/webp;base64,BQYH";
+const SINGLE = [{ name: "Ala", image: REFERENCE }];
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -102,7 +103,7 @@ describe("generateScene", () => {
     );
 
     await generateScene({
-      reference: REFERENCE,
+      references: SINGLE,
       scenePrompt: "at the beach",
       model: "google/gemini-3.1-flash-image",
       apiKey: API_KEY,
@@ -128,7 +129,7 @@ describe("generateScene", () => {
     const fetchMock = stubFetch(jsonResponse({ data: [{ b64_json: "AQID" }], usage: { cost: 0.013 } }));
 
     await generateScene({
-      reference: REFERENCE,
+      references: SINGLE,
       scenePrompt: "in the kitchen",
       model: "openai/gpt-image-2.5-flare",
       apiKey: API_KEY,
@@ -147,7 +148,7 @@ describe("generateScene", () => {
     stubFetch(jsonResponse({ data: [{ b64_json: "AQIDBAU=", media_type: "image/jpeg" }], usage: { cost: 0.0672 } }));
 
     const image = await generateScene({
-      reference: REFERENCE,
+      references: SINGLE,
       scenePrompt: "x",
       model: "google/gemini-3.1-flash-image",
       apiKey: API_KEY,
@@ -169,7 +170,7 @@ describe("generateScene", () => {
       jsonResponse({ data: { id: "gen-123", total_cost: 0.05 } }),
     );
 
-    const image = await generateScene({ reference: REFERENCE, scenePrompt: "x", apiKey: API_KEY });
+    const image = await generateScene({ references: SINGLE, scenePrompt: "x", apiKey: API_KEY });
 
     expect(image.costUsd).toBe(0.05);
     expect(fetchMock.mock.calls[1]?.[0]).toBe("https://openrouter.ai/api/v1/generation?id=gen-123");
@@ -178,7 +179,7 @@ describe("generateScene", () => {
   it("reports a null cost when neither usage.cost nor a generation lookup is available", async () => {
     stubFetch(jsonResponse({ id: "gen-123", data: [{ b64_json: "AQID" }] }), jsonResponse({ error: {} }, 404));
 
-    const image = await generateScene({ reference: REFERENCE, scenePrompt: "x", apiKey: API_KEY });
+    const image = await generateScene({ references: SINGLE, scenePrompt: "x", apiKey: API_KEY });
 
     expect(image.costUsd).toBeNull();
   });
@@ -186,10 +187,71 @@ describe("generateScene", () => {
   it("rejects a response without image data as bad_response", async () => {
     stubFetch(jsonResponse({ data: [], usage: { cost: 0 } }));
 
-    await expect(generateScene({ reference: REFERENCE, scenePrompt: "x", apiKey: API_KEY })).rejects.toMatchObject({
+    await expect(generateScene({ references: SINGLE, scenePrompt: "x", apiKey: API_KEY })).rejects.toMatchObject({
       kind: "bad_response",
     });
   });
+  it("keeps the single-reference prompt exactly as before", async () => {
+    const fetchMock = stubFetch(jsonResponse({ data: [{ b64_json: "AQID" }], usage: { cost: 0.013 } }));
+
+    await generateScene({ references: SINGLE, scenePrompt: "in the kitchen", apiKey: API_KEY });
+
+    expect(requestBody(fetchMock)).toEqual({
+      model: "openai/gpt-image-2.5-flare",
+      prompt:
+        "Draw the exact character shown in the reference image in the scene described below. " +
+        "Keep the character's appearance identical to the reference: same hair, face, eyes, skin, outfit, " +
+        "accessories and body proportions. Use a simple hand-drawn diary-comic doodle style: black ink lines on " +
+        "white paper, no colour fills and no shading. " +
+        "Scene: in the kitchen",
+      input_references: [{ type: "image_url", image_url: { url: REFERENCE_DATA_URL } }],
+      aspect_ratio: "1:1",
+      quality: "medium",
+    });
+  });
+
+  it("sends several references in order and names them in the prompt", async () => {
+    const fetchMock = stubFetch(jsonResponse({ data: [{ b64_json: "AQID" }], usage: { cost: 0.03 } }));
+
+    await generateScene({
+      references: [
+        { name: "A", image: REFERENCE },
+        { name: "B", image: CANDIDATE },
+        { name: "C", image: { bytes: new Uint8Array([9]), mediaType: "image/jpeg" } },
+      ],
+      scenePrompt: "at the zoo",
+      apiKey: API_KEY,
+    });
+
+    const body = requestBody(fetchMock);
+    expect(body.input_references).toEqual([
+      { type: "image_url", image_url: { url: REFERENCE_DATA_URL } },
+      { type: "image_url", image_url: { url: CANDIDATE_DATA_URL } },
+      { type: "image_url", image_url: { url: "data:image/jpeg;base64,CQ==" } },
+    ]);
+    const prompt = body.prompt as string;
+    expect(prompt).toContain("Image 1 is A, Image 2 is B, Image 3 is C");
+    expect(prompt).toContain("identical");
+    expect(prompt).toContain("doodle style");
+    expect(prompt.indexOf("Image 3 is C")).toBeLessThan(prompt.indexOf("Scene: at the zoo"));
+    expect(prompt.endsWith("Scene: at the zoo")).toBe(true);
+  });
+
+  it.each([0, MAX_SCENE_CHARACTERS + 1])(
+    "rejects %i references as invalid_request without a request",
+    async (count) => {
+      const fetchMock = stubFetch();
+      const references = Array.from({ length: count }, (_, index) => ({ name: `C${index}`, image: REFERENCE }));
+
+      const error: unknown = await generateScene({ references, scenePrompt: "x", apiKey: API_KEY }).catch(
+        (caught: unknown) => caught,
+      );
+
+      expect(error).toBeInstanceOf(AiProviderError);
+      expect(error).toMatchObject({ kind: "invalid_request" });
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("judgeScene", () => {
@@ -228,6 +290,45 @@ describe("judgeScene", () => {
     expect(body.response_format.json_schema.strict).toBe(true);
     expect(body.response_format.json_schema.schema.additionalProperties).toBe(false);
     expect(body.response_format.json_schema.schema.properties.checks.required).toEqual([...JUDGE_FEATURES]);
+  });
+
+  it("uses the multi-character instruction only when asked, keeping image order and schema", async () => {
+    const fetchMock = stubFetch(
+      jsonResponse(judgeCompletion(VALID_JUDGE_CONTENT)),
+      jsonResponse(judgeCompletion(VALID_JUDGE_CONTENT)),
+    );
+
+    await judgeScene({ reference: REFERENCE, candidate: CANDIDATE, apiKey: API_KEY });
+    await judgeScene({
+      reference: REFERENCE,
+      candidate: CANDIDATE,
+      multiCharacter: { characterName: "Bob", otherCharacterCount: 2 },
+      apiKey: API_KEY,
+    });
+
+    interface Body {
+      messages: { content: { type: string; image_url?: { url: string }; text?: string }[] }[];
+    }
+    const single = requestBody(fetchMock, 0) as Body & Record<string, unknown>;
+    const multi = requestBody(fetchMock, 1) as Body & Record<string, unknown>;
+
+    const content = multi.messages[0]?.content ?? [];
+    expect(content.map((part) => part.type)).toEqual(["image_url", "image_url", "text"]);
+    expect(content[0]?.image_url?.url).toBe(REFERENCE_DATA_URL);
+    expect(content[1]?.image_url?.url).toBe(CANDIDATE_DATA_URL);
+    const text = content[2]?.text ?? "";
+    expect(text).toContain("Bob");
+    expect(text).toContain("may show several characters");
+    expect(text).toContain("2 other characters");
+    expect(text).toContain("Evaluate ONLY that figure");
+    expect(text).toMatch(/If no figure .* matches Bob, do not answer `match`/);
+    expect(text).toMatch(/accessories: signature accessories WORN/);
+
+    // Only the instruction text differs; model, schema and everything else are shared.
+    const { messages: _singleMessages, ...singleRest } = single;
+    const { messages: _multiMessages, ...multiRest } = multi;
+    expect(multiRest).toEqual(singleRest);
+    expect(single.messages[0]?.content[2]?.text).not.toContain("several characters");
   });
 
   it("returns one check per feature in a fixed order, with summary and cost", async () => {
