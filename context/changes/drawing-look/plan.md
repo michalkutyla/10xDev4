@@ -312,12 +312,12 @@ None — no data changes. Parallel S-06/S-07 work may need to swap hardcoded cla
 
 #### Automated
 
-- [x] 4.1 No legacy cosmic classes anywhere in `src`
-- [x] 4.2 Lint passes: `npm run lint`
-- [x] 4.3 Types pass: `npx astro sync && npx astro check`
-- [x] 4.4 Build passes: `npm run build`
-- [x] 4.5 Unit tests pass: `npm test`
-- [x] 4.6 E2E specs pass: `npx playwright test`
+- [x] 4.1 No legacy cosmic classes anywhere in `src` — adbb71e
+- [x] 4.2 Lint passes: `npm run lint` — adbb71e
+- [x] 4.3 Types pass: `npx astro sync && npx astro check` — adbb71e
+- [x] 4.4 Build passes: `npm run build` — adbb71e
+- [x] 4.5 Unit tests pass: `npm test` — adbb71e
+- [x] 4.6 E2E specs pass: `npx playwright test` — adbb71e
 
 #### Manual
 
