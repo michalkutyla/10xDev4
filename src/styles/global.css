@@ -1,28 +1,34 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "@fontsource/patrick-hand/latin.css";
+@import "@fontsource/patrick-hand/latin-ext.css";
 
 @custom-variant dark (&:is(.dark *));
 
+/* Sketchbook paper theme (S-09): warm paper, ink text, cool crayon accents (blue/mint/lilac;
+   red is reserved for destructive/error so primary actions never look alarming). Light only.
+   Crayon colors are fills/borders; text on paper stays ink or muted ink (WCAG AA). */
 :root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --radius: 0.75rem;
+  --background: oklch(0.975 0.018 85);
+  --foreground: oklch(0.27 0.03 260);
+  --card: oklch(0.993 0.008 85);
+  --card-foreground: oklch(0.27 0.03 260);
+  --popover: oklch(0.993 0.008 85);
+  --popover-foreground: oklch(0.27 0.03 260);
+  --primary: oklch(0.74 0.11 250);
+  --primary-foreground: oklch(0.22 0.03 260);
+  --secondary: oklch(0.89 0.09 165);
+  --secondary-foreground: oklch(0.22 0.03 260);
+  --muted: oklch(0.945 0.022 85);
+  --muted-foreground: oklch(0.46 0.03 260);
+  --accent: oklch(0.91 0.05 300);
+  --accent-foreground: oklch(0.22 0.03 260);
+  --destructive: oklch(0.52 0.19 27);
+  --destructive-soft: oklch(0.94 0.04 27);
+  --border: oklch(0.32 0.03 260);
+  --input: oklch(0.32 0.03 260);
+  --ring: oklch(0.62 0.13 240);
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
@@ -73,6 +79,7 @@
 }
 
 @theme inline {
+  --font-hand: "Patrick Hand", ui-rounded, "Comic Sans MS", cursive;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -92,6 +99,7 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-soft: var(--destructive-soft);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -114,11 +122,34 @@
   background-image: linear-gradient(to bottom, #0a0e1a, #0f1529, #0a0e1a);
 }
 
+/* Dotted sketchbook paper. */
+@utility bg-paper {
+  background-color: var(--background);
+  background-image: radial-gradient(color-mix(in oklch, var(--foreground) 14%, transparent) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+/* Hand-drawn outline: ink stroke with uneven corner radii. */
+@utility sketch-border {
+  border: 2px solid var(--border);
+  border-radius: 255px 15px 225px 15px / 15px 225px 15px 255px;
+}
+
+/* Hard offset "marker" shadow, no blur. */
+@utility marker-shadow {
+  box-shadow: 3px 4px 0 0 var(--foreground);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-paper text-foreground;
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-hand);
   }
 }

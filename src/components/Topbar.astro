@@ -1,42 +1,37 @@
 ---
+import { Button, buttonVariants } from "@/components/ui/button";
+import { TextLink } from "@/components/ui/text-link";
+
 const { user } = Astro.locals;
 ---
 
-<div class="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-sm text-white/80">
+<div class="sketch-border bg-card mb-6 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2 text-sm">
+  <a href="/" class="font-hand text-foreground text-2xl leading-none no-underline">
+    DoodleFam
+  </a>
   {user ? (
-    <>
-      <span class="min-w-0 truncate text-blue-100/70">{user.email}</span>
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <a href="/dashboard" class="text-purple-300 transition-colors hover:text-purple-100 hover:underline">
-          Dashboard
-        </a>
-        <a href="/characters" class="text-purple-300 transition-colors hover:text-purple-100 hover:underline">
-          Characters
-        </a>
-        <a href="/scenes" class="text-purple-300 transition-colors hover:text-purple-100 hover:underline">
-          Scenes
-        </a>
-        <a href="/gallery" class="text-purple-300 transition-colors hover:text-purple-100 hover:underline">
-          Gallery
-        </a>
-        <form method="POST" action="/api/auth/signout">
-          <button type="submit" class="text-purple-300 transition-colors hover:text-purple-100 hover:underline">
-            Sign out
-          </button>
-        </form>
-      </div>
-    </>
+    <div class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+      <span class="text-muted-foreground min-w-0 truncate">{user.email}</span>
+      <TextLink href="/dashboard">Dashboard</TextLink>
+      <TextLink href="/characters">Characters</TextLink>
+      <TextLink href="/scenes">Scenes</TextLink>
+      <TextLink href="/gallery">Gallery</TextLink>
+      <form method="POST" action="/api/auth/signout">
+        <Button type="submit" variant="outline" size="sm">
+          Sign out
+        </Button>
+      </form>
+    </div>
   ) : (
-    <>
-      <span class="text-blue-100/70">Not signed in</span>
-      <div class="flex gap-3">
-        <a href="/auth/signin" class="text-purple-300 transition-colors hover:text-purple-100 hover:underline">
-          Sign in
-        </a>
-        <a href="/auth/signup" class="text-purple-300 transition-colors hover:text-purple-100 hover:underline">
-          Sign up
-        </a>
-      </div>
-    </>
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <span class="text-muted-foreground">Not signed in</span>
+      {/* buttonVariants on a plain <a>: Button's asChild (Radix Slot) can't wrap Astro slot children. */}
+      <a href="/auth/signin" class:list={buttonVariants({ variant: "outline", size: "sm" })}>
+        Sign in
+      </a>
+      <a href="/auth/signup" class:list={buttonVariants({ size: "sm" })}>
+        Sign up
+      </a>
+    </div>
   )}
 </div>
