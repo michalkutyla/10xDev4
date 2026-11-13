@@ -1,10 +1,10 @@
 ---
 change_id: drawing-look
 title: Drawing look
-status: implemented
+status: archived
 created: 2026-11-13
 updated: 2026-11-13
-archived_at: null
+archived_at: 2026-11-13T21:53:56Z
 ---
 
 ## Notes
