@@ -273,26 +273,26 @@ None — no data changes. Parallel S-06/S-07 work may need to swap hardcoded cla
 
 #### Automated
 
-- [x] 1.1 Lint passes: `npm run lint`
-- [x] 1.2 Types pass: `npx astro sync && npx astro check`
-- [x] 1.3 Build passes: `npm run build`
+- [x] 1.1 Lint passes: `npm run lint` — 94096ae
+- [x] 1.2 Types pass: `npx astro sync && npx astro check` — 94096ae
+- [x] 1.3 Build passes: `npm run build` — 94096ae
 
 #### Manual
 
-- [x] 1.4 Primitives render correctly with the font loading and Polish characters rendering in headings
+- [x] 1.4 Primitives render correctly with the font loading and Polish characters rendering in headings — 94096ae
 
 ### Phase 2: Shell, landing & auth
 
 #### Automated
 
-- [ ] 2.1 Lint passes: `npm run lint`
-- [ ] 2.2 Types pass: `npx astro sync && npx astro check`
-- [ ] 2.3 Build passes: `npm run build`
-- [ ] 2.4 No legacy classes in migrated files
+- [x] 2.1 Lint passes: `npm run lint`
+- [x] 2.2 Types pass: `npx astro sync && npx astro check`
+- [x] 2.3 Build passes: `npm run build`
+- [x] 2.4 No legacy classes in migrated files
 
 #### Manual
 
-- [ ] 2.5 Landing, auth and dashboard look consistent; sign-in/sign-up work; errors readable
+- [x] 2.5 Landing, auth and dashboard look consistent; sign-in/sign-up work; errors readable
 
 ### Phase 3: Characters, scenes & gallery
 
