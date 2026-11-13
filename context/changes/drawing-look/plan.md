@@ -285,28 +285,28 @@ None — no data changes. Parallel S-06/S-07 work may need to swap hardcoded cla
 
 #### Automated
 
-- [x] 2.1 Lint passes: `npm run lint`
-- [x] 2.2 Types pass: `npx astro sync && npx astro check`
-- [x] 2.3 Build passes: `npm run build`
-- [x] 2.4 No legacy classes in migrated files
+- [x] 2.1 Lint passes: `npm run lint` — bd59aff
+- [x] 2.2 Types pass: `npx astro sync && npx astro check` — bd59aff
+- [x] 2.3 Build passes: `npm run build` — bd59aff
+- [x] 2.4 No legacy classes in migrated files — bd59aff
 
 #### Manual
 
-- [x] 2.5 Landing, auth and dashboard look consistent; sign-in/sign-up work; errors readable
+- [x] 2.5 Landing, auth and dashboard look consistent; sign-in/sign-up work; errors readable — bd59aff
 
 ### Phase 3: Characters, scenes & gallery
 
 #### Automated
 
-- [ ] 3.1 Lint passes: `npm run lint`
-- [ ] 3.2 Types pass: `npx astro sync && npx astro check`
-- [ ] 3.3 Build passes: `npm run build`
-- [ ] 3.4 Unit tests pass: `npm test`
-- [ ] 3.5 E2E specs pass: `npx playwright test`
+- [x] 3.1 Lint passes: `npm run lint`
+- [x] 3.2 Types pass: `npx astro sync && npx astro check`
+- [x] 3.3 Build passes: `npm run build`
+- [x] 3.4 Unit tests pass: `npm test`
+- [x] 3.5 E2E specs pass: `npx playwright test`
 
 #### Manual
 
-- [ ] 3.6 Character and scene flows work and look consistent with Phase 2 pages
+- [x] 3.6 Character and scene flows work and look consistent with Phase 2 pages
 
 ### Phase 4: Cleanup & verification
 

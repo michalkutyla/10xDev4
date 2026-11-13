@@ -1,7 +1,9 @@
 ---
-import Layout from "@/layouts/Layout.astro";
-import Topbar from "@/components/Topbar.astro";
+import PageShell from "@/components/PageShell.astro";
 import SceneGenerator from "@/components/scenes/SceneGenerator";
+import { Alert } from "@/components/ui/alert";
+import { Card } from "@/components/ui/card";
+import { TextLink } from "@/components/ui/text-link";
 import { createClient } from "@/lib/supabase";
 import { listCharacterNames } from "@/lib/services/characters";
 
@@ -24,33 +26,23 @@ if (!supabase) {
 }
 ---
 
-<Layout title="Scenes">
-  <div class="bg-cosmic min-h-screen p-4 sm:p-8">
-    <Topbar />
-
-    <div class="mx-auto max-w-2xl">
-      <section class="rounded-2xl border border-white/10 bg-white/10 p-8 text-white backdrop-blur-xl">
-        <div class="mb-6 flex flex-wrap items-baseline justify-between gap-2">
-          <h1 class="bg-gradient-to-r from-blue-200 to-purple-200 bg-clip-text text-2xl font-bold text-transparent">
-            New scene
-          </h1>
-          <a href="/gallery" class="text-sm text-purple-300 transition-colors hover:text-purple-100 hover:underline">
-            View gallery →
-          </a>
-        </div>
-        {listError ? (
-          <p class="rounded-lg border border-red-500/30 bg-red-900/30 px-3 py-2 text-sm text-red-300">{listError}</p>
-        ) : characterNames.length === 0 ? (
-          <p class="text-sm text-blue-100/60">
-            You need a character before you can generate a scene.
-            <a href="/characters" class="text-purple-300 transition-colors hover:text-purple-100 hover:underline">
-              Create your first character →
-            </a>
-          </p>
-        ) : (
-          <SceneGenerator characterNames={characterNames} client:load />
-        )}
-      </section>
+<PageShell title="Scenes" width="md">
+  <Card as="section" className="p-8">
+    <div class="mb-6 flex flex-wrap items-baseline justify-between gap-2">
+      <h1 class="text-foreground text-4xl">New scene</h1>
+      <TextLink href="/gallery" className="text-sm">
+        View gallery →
+      </TextLink>
     </div>
-  </div>
-</Layout>
+    {listError ? (
+      <Alert variant="error">{listError}</Alert>
+    ) : characterNames.length === 0 ? (
+      <p class="text-muted-foreground text-sm">
+        You need a character before you can generate a scene.
+        <TextLink href="/characters">Create your first character →</TextLink>
+      </p>
+    ) : (
+      <SceneGenerator characterNames={characterNames} client:load />
+    )}
+  </Card>
+</PageShell>

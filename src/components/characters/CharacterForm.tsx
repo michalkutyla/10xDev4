@@ -3,6 +3,7 @@ import { CircleAlert, ImageUp, Sparkles, User } from "lucide-react";
 import { FormField } from "@/components/auth/FormField";
 import { SubmitButton } from "@/components/auth/SubmitButton";
 import { ServerError } from "@/components/auth/ServerError";
+import { inputClass } from "@/components/ui/input";
 import { MAX_NAME_LENGTH, MAX_REFERENCE_BYTES, REFERENCE_MEDIA_TYPES } from "@/lib/characters-constants";
 import { cn } from "@/lib/utils";
 
@@ -71,7 +72,7 @@ export default function CharacterForm({ serverError }: Props) {
         placeholder="e.g. Grandma Ann"
         error={errors.name}
         hint={
-          <p className="mt-1 text-xs text-blue-100/50">
+          <p className="text-muted-foreground mt-1 text-xs">
             {name.trim().length}/{MAX_NAME_LENGTH} characters
           </p>
         }
@@ -79,11 +80,11 @@ export default function CharacterForm({ serverError }: Props) {
       />
 
       <div>
-        <label htmlFor="reference" className="mb-1 block text-sm text-blue-100/80">
+        <label htmlFor="reference" className="text-foreground mb-1 block text-sm font-medium">
           Reference image
         </label>
         <div className="relative">
-          <span className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-white/40">
+          <span className="text-muted-foreground absolute inset-y-0 left-3 flex items-center">
             <ImageUp className="size-4" />
           </span>
           <input
@@ -96,18 +97,18 @@ export default function CharacterForm({ serverError }: Props) {
               clearError("reference");
             }}
             className={cn(
-              "w-full rounded-lg border bg-white/10 px-3 py-2 pl-10 text-sm text-white/80 transition-colors file:mr-3 file:rounded-md file:border-0 file:bg-white/15 file:px-2 file:py-1 file:text-white focus:ring-2 focus:outline-none",
-              errors.reference ? "border-red-400/60 focus:ring-red-400" : "border-white/20 focus:ring-purple-400",
+              inputClass(Boolean(errors.reference)),
+              "file:bg-secondary file:text-secondary-foreground pl-10 text-sm file:mr-3 file:rounded-md file:border-0 file:px-2 file:py-1",
             )}
           />
         </div>
         {errors.reference ? (
-          <p className="mt-1 flex items-center gap-1 text-xs text-red-300">
+          <p className="text-destructive mt-1 flex items-center gap-1 text-xs font-medium">
             <CircleAlert className="size-3" />
             {errors.reference}
           </p>
         ) : (
-          <p className="mt-1 text-xs text-blue-100/50">PNG, JPEG or WebP, up to {MAX_REFERENCE_MB} MB</p>
+          <p className="text-muted-foreground mt-1 text-xs">PNG, JPEG or WebP, up to {MAX_REFERENCE_MB} MB</p>
         )}
       </div>
 
