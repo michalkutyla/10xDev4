@@ -1,5 +1,7 @@
 // Shared entity and DTO types.
 
+import type { ImageInput } from "./lib/services/ai/openrouter";
+
 // --- AI generation and judging (F-02 spike; foundation for S-02/S-03) ---
 
 /** One generated scene image, as returned by the generator service. */
@@ -41,6 +43,42 @@ export interface JudgeResult {
 export interface Verdict {
   accepted: boolean;
   reasons: string[];
+}
+
+// --- Multi-character scenes (M-2 multi-reference spike; foundation for S-06) ---
+
+/** One character's reference image plus the name the prompts use for it. */
+export interface NamedReference {
+  name: string;
+  image: ImageInput;
+}
+
+/** The judge's checklist for one character of a scene, with the server's verdict on it. */
+export interface CharacterJudgement {
+  name: string;
+  /** Exactly one check per `JudgeFeature`, in a fixed order. */
+  checks: FeatureCheck[];
+  verdict: Verdict;
+}
+
+/** The judgement of a scene with one or more characters, in the order of the references. */
+export interface SceneJudgeResult {
+  characters: CharacterJudgement[];
+  summary: string;
+  /** Summed cost in USD; `null` when any provider call did not report it. */
+  costUsd: number | null;
+  model: string;
+  /** `per_character`: one judge call per character, in parallel; `combined`: one call for all characters. */
+  design: "per_character" | "combined";
+  /** Wall time of the judge call(s) in milliseconds. */
+  durationMs: number;
+}
+
+/** Accept/reject decision for a whole scene: accepted only when every character is. */
+export interface SceneVerdict {
+  accepted: boolean;
+  /** Names of the rejected characters, in reference order. */
+  failedCharacters: string[];
 }
 
 // --- Characters (S-01) ---

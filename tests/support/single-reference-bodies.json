@@ -1,0 +1,180 @@
+{
+  "_comment": "Request bodies captured from the single-reference generator and judge before the multi-reference change (scene prompt \"at the beach\"; REFERENCE/CANDIDATE from tests/ai-services.test.ts). Tests compare JSON.stringify of these against the sent body byte for byte.",
+  "generateGptImage": {
+    "model": "openai/gpt-image-2.5-flare",
+    "prompt": "Draw the exact character shown in the reference image in the scene described below. Keep the character's appearance identical to the reference: same hair, face, eyes, skin, outfit, accessories and body proportions. Use a simple hand-drawn diary-comic doodle style: black ink lines on white paper, no colour fills and no shading. Scene: at the beach",
+    "input_references": [
+      {
+        "type": "image_url",
+        "image_url": {
+          "url": "data:image/png;base64,AQIDBA=="
+        }
+      }
+    ],
+    "aspect_ratio": "1:1",
+    "quality": "medium"
+  },
+  "generateGemini": {
+    "model": "google/gemini-3.1-flash-image",
+    "prompt": "Draw the exact character shown in the reference image in the scene described below. Keep the character's appearance identical to the reference: same hair, face, eyes, skin, outfit, accessories and body proportions. Use a simple hand-drawn diary-comic doodle style: black ink lines on white paper, no colour fills and no shading. Scene: at the beach",
+    "input_references": [
+      {
+        "type": "image_url",
+        "image_url": {
+          "url": "data:image/png;base64,AQIDBA=="
+        }
+      }
+    ],
+    "aspect_ratio": "1:1",
+    "resolution": "1K"
+  },
+  "judge": {
+    "model": "anthropic/claude-haiku-4.5",
+    "messages": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "image_url",
+            "image_url": {
+              "url": "data:image/png;base64,AQIDBA=="
+            }
+          },
+          {
+            "type": "image_url",
+            "image_url": {
+              "url": "data:image/webp;base64,BQYH"
+            }
+          },
+          {
+            "type": "text",
+            "text": "The first image above is Image 1 (REFERENCE). The second image above is Image 2 (CANDIDATE).\nDecide, feature by feature, whether the character in Image 2 (CANDIDATE) has the same appearance as the character in Image 1 (REFERENCE).\nIgnore pose, facial expression, background, lighting and composition: they are expected to differ.\nAlso ignore objects the character holds or interacts with in either image: the scene decides those, they are not part of the character's appearance.\nFor each feature answer `match`, `mismatch`, or `not_visible` (the feature cannot be seen in the candidate), with a short evidence sentence:\n- hair: hair style, length and colour\n- face: face shape\n- eyes: eye shape and colour\n- skin: skin / fur colour\n- outfit: outfit and its colours\n- accessories: signature accessories WORN as part of the character's identity (glasses, hat, jewellery, scarf, badge, ...); objects the character holds, carries or interacts with (toys, tools, food, props) are NOT accessories, so holding a different object or nothing is not a mismatch\n- proportions: body proportions\nFinish with a one-sentence summary."
+          }
+        ]
+      }
+    ],
+    "response_format": {
+      "type": "json_schema",
+      "json_schema": {
+        "name": "appearance_checklist",
+        "strict": true,
+        "schema": {
+          "type": "object",
+          "properties": {
+            "checks": {
+              "type": "object",
+              "properties": {
+                "hair": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "string",
+                      "enum": ["match", "mismatch", "not_visible"]
+                    },
+                    "evidence": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["result", "evidence"],
+                  "additionalProperties": false
+                },
+                "face": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "string",
+                      "enum": ["match", "mismatch", "not_visible"]
+                    },
+                    "evidence": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["result", "evidence"],
+                  "additionalProperties": false
+                },
+                "eyes": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "string",
+                      "enum": ["match", "mismatch", "not_visible"]
+                    },
+                    "evidence": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["result", "evidence"],
+                  "additionalProperties": false
+                },
+                "skin": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "string",
+                      "enum": ["match", "mismatch", "not_visible"]
+                    },
+                    "evidence": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["result", "evidence"],
+                  "additionalProperties": false
+                },
+                "outfit": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "string",
+                      "enum": ["match", "mismatch", "not_visible"]
+                    },
+                    "evidence": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["result", "evidence"],
+                  "additionalProperties": false
+                },
+                "accessories": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "string",
+                      "enum": ["match", "mismatch", "not_visible"]
+                    },
+                    "evidence": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["result", "evidence"],
+                  "additionalProperties": false
+                },
+                "proportions": {
+                  "type": "object",
+                  "properties": {
+                    "result": {
+                      "type": "string",
+                      "enum": ["match", "mismatch", "not_visible"]
+                    },
+                    "evidence": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["result", "evidence"],
+                  "additionalProperties": false
+                }
+              },
+              "required": ["hair", "face", "eyes", "skin", "outfit", "accessories", "proportions"],
+              "additionalProperties": false
+            },
+            "summary": {
+              "type": "string"
+            }
+          },
+          "required": ["checks", "summary"],
+          "additionalProperties": false
+        }
+      }
+    },
+    "temperature": 0
+  }
+}
