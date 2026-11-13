@@ -298,26 +298,26 @@ None — no data changes. Parallel S-06/S-07 work may need to swap hardcoded cla
 
 #### Automated
 
-- [x] 3.1 Lint passes: `npm run lint`
-- [x] 3.2 Types pass: `npx astro sync && npx astro check`
-- [x] 3.3 Build passes: `npm run build`
-- [x] 3.4 Unit tests pass: `npm test`
-- [x] 3.5 E2E specs pass: `npx playwright test`
+- [x] 3.1 Lint passes: `npm run lint` — 856e9a4
+- [x] 3.2 Types pass: `npx astro sync && npx astro check` — 856e9a4
+- [x] 3.3 Build passes: `npm run build` — 856e9a4
+- [x] 3.4 Unit tests pass: `npm test` — 856e9a4
+- [x] 3.5 E2E specs pass: `npx playwright test` — 856e9a4
 
 #### Manual
 
-- [x] 3.6 Character and scene flows work and look consistent with Phase 2 pages
+- [x] 3.6 Character and scene flows work and look consistent with Phase 2 pages — 856e9a4
 
 ### Phase 4: Cleanup & verification
 
 #### Automated
 
-- [ ] 4.1 No legacy cosmic classes anywhere in `src`
-- [ ] 4.2 Lint passes: `npm run lint`
-- [ ] 4.3 Types pass: `npx astro sync && npx astro check`
-- [ ] 4.4 Build passes: `npm run build`
-- [ ] 4.5 Unit tests pass: `npm test`
-- [ ] 4.6 E2E specs pass: `npx playwright test`
+- [x] 4.1 No legacy cosmic classes anywhere in `src`
+- [x] 4.2 Lint passes: `npm run lint`
+- [x] 4.3 Types pass: `npx astro sync && npx astro check`
+- [x] 4.4 Build passes: `npm run build`
+- [x] 4.5 Unit tests pass: `npm test`
+- [x] 4.6 E2E specs pass: `npx playwright test`
 
 #### Manual
 
