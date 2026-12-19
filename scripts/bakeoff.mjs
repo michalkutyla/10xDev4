@@ -124,7 +124,10 @@ async function runOne(session, { model, promptEntry, referencePath }) {
     };
   }
 
-  const { image, verdict, timings, cost } = body;
+  // Single-reference call: the one character's verdict (F-03 response shape: `characters[]`).
+  const { image, timings, cost } = body;
+  const character = body.characters?.[0];
+  const verdict = character?.verdict ?? {};
   const costKnown = typeof cost?.totalUsd === "number";
   let imagePath;
   try {
@@ -152,7 +155,7 @@ async function runOne(session, { model, promptEntry, referencePath }) {
       verdict.reasons.join("; "),
       costKnown ? cost.totalUsd : "",
       timings.generateMs,
-      timings.judgeMs,
+      character.judgeMs,
       "",
     ],
     costUsd: costKnown ? cost.totalUsd : 0,

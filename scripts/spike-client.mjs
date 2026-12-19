@@ -54,19 +54,31 @@ export async function signIn(baseUrl, email, password) {
   return { baseUrl: origin, jar };
 }
 
-/**
- * Sends one reference image + scene prompt to the spike endpoint.
- * Returns `{ status, ok, body, wallMs }`; `body` is the parsed JSON (or `{ raw }` when it is not JSON).
- */
-export async function callSpike(session, { referencePath, scenePrompt, generatorModel }) {
+async function readReference(referencePath) {
   const mediaType = REFERENCE_MEDIA_TYPES[path.extname(referencePath).toLowerCase()];
   if (!mediaType) {
     throw new Error(`Unsupported reference extension: ${referencePath} (use .png, .jpg, .jpeg or .webp)`);
   }
   const bytes = await readFile(referencePath);
+  return new Blob([bytes], { type: mediaType });
+}
 
+/**
+ * Sends reference image(s) + scene prompt to the spike endpoint.
+ * Either `referencePath` (one reference, no name: the endpoint defaults it) or
+ * `references: [{ path, name }, ...]` (1-5 named references, sent in this order).
+ * Returns `{ status, ok, body, wallMs }`; `body` is the parsed JSON (or `{ raw }` when it is not JSON).
+ */
+export async function callSpike(session, { referencePath, references, scenePrompt, generatorModel }) {
   const form = new FormData();
-  form.append("reference", new Blob([bytes], { type: mediaType }), path.basename(referencePath));
+  if (references) {
+    for (const reference of references) {
+      form.append("reference", await readReference(reference.path), path.basename(reference.path));
+      form.append("name", reference.name);
+    }
+  } else {
+    form.append("reference", await readReference(referencePath), path.basename(referencePath));
+  }
   form.append("scenePrompt", scenePrompt);
   if (generatorModel) form.append("generatorModel", generatorModel);
 

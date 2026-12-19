@@ -168,12 +168,12 @@ Extend the flag-gated spike endpoint and its clients to several named references
 - Lint passes: `npm run lint`
 - Type check passes: `npx astro sync && npx astro check`
 - Production build succeeds: `npm run build`
-- With the flag off the endpoint still returns 404, checked against the local dev server: `curl -s -o /dev/null -w "%{http_code}" -X POST http://localhost:4321/api/spike/generate` prints `404`
+- With the flag off the endpoint still returns 404, checked against the local dev server: `curl -s -o /dev/null -w "%{http_code}" -X POST -H "Origin: http://localhost:4321" http://localhost:4321/api/spike/generate` prints `404`
 
 #### Manual Verification:
 
-- One real local call with 2 references (`SPIKE_ENABLED=true` in `.env`, `npm run spike`) returns 200. It shows two per-character verdicts and a scene verdict, and the image in `tmp/spike/` shows both characters.
-- `SPIKE_ENABLED` is set back to `false` locally afterwards.
+- One real local call with 2 references (`SPIKE_ENABLED=true` in `.dev.vars` + restart `npm run dev`, then `npm run spike`) returns 200. It shows two per-character verdicts and a scene verdict, and the image in `tmp/spike/` shows both characters.
+- `SPIKE_ENABLED` is set back to `false` in `.dev.vars` afterwards and dev is restarted (the flag is read only at startup).
 
 **Implementation Note**: After the automated checks pass, pause for the human to run the real local call before starting Phase 3.
 
@@ -229,7 +229,7 @@ Generate the reference set, run the 2/3/5 × 5 matrix within budget, have the hu
 #### Manual Verification:
 
 - The 5 generated references look like 5 clearly different characters with no held objects. Regenerate (`MULTIREF_FORCE=1`) if not.
-- `run` completed 15/15 images within budget (`SPIKE_ENABLED=true` locally, then back to `false`).
+- `run` completed 15/15 images within budget (`SPIKE_ENABLED=true` in `.dev.vars` + restart dev, then back to `false` + restart).
 - All 50 `human_label` cells are filled (`match`/`mismatch`) by the human.
 
 **Implementation Note**: After the human finishes labelling and `score` prints the decision, confirm before starting Phase 4.
@@ -275,7 +275,7 @@ Prove one 5-character attempt from the deployed Worker and write the decision do
 
 #### Automated Verification:
 
-- After the flag is off again, the production endpoint returns 404: `curl -s -o /dev/null -w "%{http_code}" -X POST <production-url>/api/spike/generate` prints `404`
+- After the flag is off again, the production endpoint returns 404: `curl -s -o /dev/null -w "%{http_code}" -X POST -H "Origin: <production-url>" <production-url>/api/spike/generate` prints `404`
 - The results file exists with all required sections: `grep -cE "^## (Production proof|Matrix|Limit decision|Open Roadmap Questions|Cost|Judge|Recommendation for S-06)" context/changes/multi-reference-spike/spike-results.md` prints `7`
 
 #### Manual Verification:
@@ -327,25 +327,25 @@ None. No schema or storage changes.
 
 #### Automated
 
-- [x] 1.1 AI service tests pass, with the existing assertions unmodified: `npx vitest run tests/ai-services.test.ts`
-- [x] 1.2 Full test suite passes, including the scene route and attempt tests: `npm test`
-- [x] 1.3 Lint passes: `npm run lint`
-- [x] 1.4 Type check passes: `npx astro sync && npx astro check`
+- [x] 1.1 AI service tests pass, with the existing assertions unmodified: `npx vitest run tests/ai-services.test.ts` — 7074e71
+- [x] 1.2 Full test suite passes, including the scene route and attempt tests: `npm test` — 7074e71
+- [x] 1.3 Lint passes: `npm run lint` — 7074e71
+- [x] 1.4 Type check passes: `npx astro sync && npx astro check` — 7074e71
 
 ### Phase 2: Spike endpoint for 1–5 characters
 
 #### Automated
 
-- [ ] 2.1 Full test suite passes: `npm test`
-- [ ] 2.2 Lint passes: `npm run lint`
-- [ ] 2.3 Type check passes: `npx astro sync && npx astro check`
-- [ ] 2.4 Production build succeeds: `npm run build`
-- [ ] 2.5 With the flag off the endpoint still returns 404, checked against the local dev server: `curl -s -o /dev/null -w "%{http_code}" -X POST http://localhost:4321/api/spike/generate` prints `404`
+- [x] 2.1 Full test suite passes: `npm test`
+- [x] 2.2 Lint passes: `npm run lint`
+- [x] 2.3 Type check passes: `npx astro sync && npx astro check`
+- [x] 2.4 Production build succeeds: `npm run build`
+- [x] 2.5 With the flag off the endpoint still returns 404, checked against the local dev server: `curl -s -o /dev/null -w "%{http_code}" -X POST -H "Origin: http://localhost:4321" http://localhost:4321/api/spike/generate` prints `404`
 
 #### Manual
 
-- [ ] 2.6 One real local call with 2 references (`SPIKE_ENABLED=true` in `.env`, `npm run spike`) returns 200. It shows two per-character verdicts and a scene verdict, and the image in `tmp/spike/` shows both characters.
-- [ ] 2.7 `SPIKE_ENABLED` is set back to `false` locally afterwards.
+- [x] 2.6 One real local call with 2 references (`SPIKE_ENABLED=true` in `.dev.vars` + restart `npm run dev`, then `npm run spike`) returns 200. It shows two per-character verdicts and a scene verdict, and the image in `tmp/spike/` shows both characters.
+- [x] 2.7 `SPIKE_ENABLED` is set back to `false` in `.dev.vars` afterwards and dev is restarted (the flag is read only at startup).
 
 ### Phase 3: References, matrix and scoring
 
@@ -357,14 +357,14 @@ None. No schema or storage changes.
 #### Manual
 
 - [ ] 3.3 The 5 generated references look like 5 clearly different characters with no held objects. Regenerate (`MULTIREF_FORCE=1`) if not.
-- [ ] 3.4 `run` completed 15/15 images within budget (`SPIKE_ENABLED=true` locally, then back to `false`).
+- [ ] 3.4 `run` completed 15/15 images within budget (`SPIKE_ENABLED=true` in `.dev.vars` + restart dev, then back to `false` + restart).
 - [ ] 3.5 All 50 `human_label` cells are filled (`match`/`mismatch`) by the human.
 
 ### Phase 4: Production proof and results
 
 #### Automated
 
-- [ ] 4.1 After the flag is off again, the production endpoint returns 404: `curl -s -o /dev/null -w "%{http_code}" -X POST <production-url>/api/spike/generate` prints `404`
+- [ ] 4.1 After the flag is off again, the production endpoint returns 404: `curl -s -o /dev/null -w "%{http_code}" -X POST -H "Origin: <production-url>" <production-url>/api/spike/generate` prints `404`
 - [ ] 4.2 The results file exists with all required sections: `grep -cE "^## (Production proof|Matrix|Limit decision|Open Roadmap Questions|Cost|Judge|Recommendation for S-06)" context/changes/multi-reference-spike/spike-results.md` prints `7`
 
 #### Manual
