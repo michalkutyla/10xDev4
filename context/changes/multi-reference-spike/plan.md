@@ -351,14 +351,14 @@ None. No schema or storage changes.
 
 #### Automated
 
-- [ ] 3.1 Lint passes, including the new scripts: `npm run lint`
-- [ ] 3.2 `score` runs on the labelled CSV and prints the per-N table and the limit decision: `node scripts/multiref-bakeoff.mjs score`
+- [x] 3.1 Lint passes, including the new scripts: `npm run lint`
+- [x] 3.2 `score` runs on the labelled CSV and prints the per-N table and the limit decision: `node scripts/multiref-bakeoff.mjs score`
 
 #### Manual
 
-- [ ] 3.3 The 5 generated references look like 5 clearly different characters with no held objects. Regenerate (`MULTIREF_FORCE=1`) if not.
-- [ ] 3.4 `run` completed 15/15 images within budget (`SPIKE_ENABLED=true` in `.dev.vars` + restart dev, then back to `false` + restart).
-- [ ] 3.5 All 50 `human_label` cells are filled (`match`/`mismatch`) by the human.
+- [x] 3.3 The 5 generated references look like 5 clearly different characters with no held objects. Regenerate (`MULTIREF_FORCE=1`) if not.
+- [x] 3.4 `run` completed 15/15 images within budget (`SPIKE_ENABLED=true` in `.dev.vars` + restart dev, then back to `false` + restart).
+- [x] 3.5 All 50 `human_label` cells are filled (`match`/`mismatch`) by the human.
 
 ### Phase 4: Production proof and results
 

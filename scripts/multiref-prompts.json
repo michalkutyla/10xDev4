@@ -1,0 +1,22 @@
+[
+  {
+    "id": "01",
+    "prompt": "{names} pose together for a family photo in front of their house, standing side by side, every figure fully visible from head to shoes."
+  },
+  {
+    "id": "02",
+    "prompt": "{names} have a picnic on a checked blanket in a sunny park, sitting and chatting, with a basket and sandwiches on the blanket."
+  },
+  {
+    "id": "03",
+    "prompt": "{names} walk along a sandy beach at the water's edge, seen from the side, small waves and seagulls in the background."
+  },
+  {
+    "id": "04",
+    "prompt": "{names} sit squeezed together on a living-room couch watching a scary movie, leaning back with surprised faces, a TV in front of them."
+  },
+  {
+    "id": "05",
+    "prompt": "{names} are in the kitchen making breakfast together, around a table with pancakes, a frying pan on the stove and a window behind them."
+  }
+]
