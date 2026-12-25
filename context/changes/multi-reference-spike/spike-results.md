@@ -104,3 +104,7 @@ Cost grows roughly linearly: about +$0.014 per added character, from a larger ge
 - **Prompt notes:** name each reference in order ("Image k is <name>"). Consider stating relative heights or ages explicitly in the generate prompt, because the child was the character that drifted.
 - **Time budget:** an attempt at N = 5 takes ≈ 38–40 s, so 3 attempts take ≈ 2 min. That makes Open Roadmap Question 5 (a closed tab during generation) more pressing for S-06, and the UI needs a progress state for ≈ 2 min.
 - **Cost:** worst case $0.25 per scene at N = 5. It fits the existing daily attempt limit (60 attempts ≈ $5/day at N = 5).
+
+## Note: parallel Phase 1 on another workstation
+
+On 2026-11-13 another workstation pushed a separate Phase 1 of this change (`2eb7d60`). It followed a different plan: a capability check script, a combined judge alongside the per-character judge, and Sonnet 5.5 as a judge option. Only that Phase 1 was done. When the branches were merged (`269af71`), the local implementation was kept, because it is complete and is what runs in production. The remote Phase 1 code was dropped. Two ideas from it may still help the S-06 judge work: a combined judge, and a stronger judge model. The remote plan's capability check found these reference limits: gpt-image up to 16, Gemini up to 14.
