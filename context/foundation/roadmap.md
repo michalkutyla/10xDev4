@@ -3,7 +3,7 @@ project: DoodleFam
 version: 1
 status: draft
 created: 2026-09-27
-updated: 2026-11-13
+updated: 2026-12-25
 prd_version: 2
 main_goal: speed
 top_blocker: external
@@ -42,7 +42,7 @@ Najbardziej brakuje możliwości umieszczenia kilku postaci w jednej scenie; obe
 
 | ID   | Change ID                    | Outcome (user can …)                                                                                                     | Prerequisites | PRD refs                              | Status   |
 | ---- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------- | ------------------------------------- | -------- |
-| F-03 | multi-reference-spike        | (foundation) potwierdzone, ile postaci (2–5) generator utrzymuje spójnie w jednej próbie i jak sędzia ocenia każdą osobno | —             | FR-001, FR-002, Open Questions 1–2    | in-progress |
+| F-03 | multi-reference-spike        | (foundation) potwierdzone, ile postaci (2–5) generator utrzymuje spójnie w jednej próbie i jak sędzia ocenia każdą osobno | —             | FR-001, FR-002, Open Questions 1–2    | done |
 | S-06 | multi-character-scene        | użytkownik wybiera od 1 do 5 postaci i dostaje obraz zaakceptowany dla każdej z nich                                     | F-03          | US-01, FR-001, FR-002, FR-010         | proposed |
 | S-07 | multi-character-gallery      | użytkownik widzi w galerii sceny z odwołaniem do wszystkich postaci i zarządza nimi jak dziś                             | S-06          | FR-003, FR-004, FR-008, FR-009        | proposed |
 | S-08 | failed-characters-message    | użytkownik po wyczerpaniu prób widzi, które postacie nie przeszły weryfikacji                                            | S-06          | FR-011                                | proposed |
@@ -85,7 +85,7 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Unknowns:**
   - Jeśli obecny dostawca nie utrzymuje spójności przy kilku referencjach — zmiana dostawcy czy obniżenie limitu? — Owner: user. Block: no.
 - **Risk:** Główne ryzyko M-2 jest zewnętrzne (możliwości dostawcy); sprawdzenie go jednym wywołaniem, zanim S-06 zmieni model danych i pętlę, chroni przed przebudową w połowie.
-- **Status:** in-progress
+- **Status:** done
 
 ## Slices
 
@@ -193,3 +193,4 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **S-04: użytkownik przegląda historię/galerię swoich wygenerowanych scen** — Archived 2026-10-18 → `context/archive/2026-10-18-scene-gallery/`. Lesson: —.
 - **S-05: użytkownik podmienia obraz referencyjny postaci albo usuwa postać** — Archived 2026-10-20 → `context/archive/2026-10-18-edit-delete-character/`. Lesson: —.
 - **S-09: użytkownik widzi na wszystkich stronach spójny wygląd — jaśniejszy, bardziej wesoły, kojarzący się z rysowaniem — zamiast domyślnego szablonu.** — Archived 2026-11-13 → `context/archive/2026-11-13-drawing-look/`. Lesson: —.
+- **F-03: (foundation) jedno wywołanie generatora z 2–5 referencjami i ocena sędziego dla każdej postaci osobno działają z produkcyjnego środowiska; wiadomo, przy ilu postaciach wygląd się utrzymuje i ile kosztuje próba przy N postaciach.** — Archived 2026-12-25 → `context/archive/2026-10-23-multi-reference-spike/`. Lesson: —.
