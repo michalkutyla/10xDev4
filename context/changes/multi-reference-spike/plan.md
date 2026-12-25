@@ -364,10 +364,10 @@ None. No schema or storage changes.
 
 #### Automated
 
-- [x] 4.1 After the flag is off again, the production endpoint returns 404: `curl -s -o /dev/null -w "%{http_code}" -X POST -H "Origin: <production-url>" <production-url>/api/spike/generate` prints `404`
-- [x] 4.2 The results file exists with all required sections: `grep -cE "^## (Production proof|Matrix|Limit decision|Open Roadmap Questions|Cost|Judge|Recommendation for S-06)" context/changes/multi-reference-spike/spike-results.md` prints `7`
+- [x] 4.1 After the flag is off again, the production endpoint returns 404: `curl -s -o /dev/null -w "%{http_code}" -X POST -H "Origin: <production-url>" <production-url>/api/spike/generate` prints `404` — 61ca7c9
+- [x] 4.2 The results file exists with all required sections: `grep -cE "^## (Production proof|Matrix|Limit decision|Open Roadmap Questions|Cost|Judge|Recommendation for S-06)" context/changes/multi-reference-spike/spike-results.md` prints `7` — 61ca7c9
 
 #### Manual
 
-- [x] 4.3 One 5-character call from production returned 200, with no limit errors in `wrangler tail`, and its numbers are recorded.
-- [x] 4.4 The human agrees with the limit decision and the S-06 recommendation in `spike-results.md`.
+- [x] 4.3 One 5-character call from production returned 200, with no limit errors in `wrangler tail`, and its numbers are recorded. — 61ca7c9
+- [x] 4.4 The human agrees with the limit decision and the S-06 recommendation in `spike-results.md`. — 61ca7c9
