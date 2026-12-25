@@ -12,11 +12,15 @@
       "Bash(git branch *)",
       "Bash(git checkout *)",
       "Bash(git stash *)",
+      "Bash(curl http://localhost*)",
+      "Bash(curl * http://localhost*)",
+      "Bash(curl http://127.0.0.1*)",
+      "Bash(curl * http://127.0.0.1*)",
       "Read",
       "Edit",
       "Write"
     ],
-    "ask": ["Bash(curl *)", "Bash(wget *)", "Bash(git push *)", "Bash(git push)"],
+    "ask": ["Bash(wget *)", "Bash(git push *)", "Bash(git push)"],
     "deny": ["Bash(rm -rf *)"]
   },
   "hooks": {

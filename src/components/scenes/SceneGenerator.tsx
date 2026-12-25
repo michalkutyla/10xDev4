@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { ChevronDown, CircleAlert, ImageOff, Sparkles, User } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ServerError } from "@/components/auth/ServerError";
+import { inputClass } from "@/components/ui/input";
 import { useElapsedSeconds } from "@/components/hooks/useElapsedSeconds";
 import { MAX_ATTEMPTS_PER_SCENE, MAX_SCENE_PROMPT_LENGTH } from "@/lib/scenes-constants";
 import { cn } from "@/lib/utils";
@@ -15,10 +16,6 @@ const SLOW_THRESHOLD_SECONDS = 45;
 
 const NETWORK_ERROR_MESSAGE = "Could not reach the server. Check your connection and try again.";
 const UNEXPECTED_ERROR_MESSAGE = "Something went wrong. Please try again.";
-
-// Mirrors the input styling of `FormField` (which only renders an <input>).
-const fieldBase =
-  "w-full rounded-lg bg-white/10 border px-3 py-2 text-white placeholder-white/40 focus:outline-none focus:ring-2 transition-colors disabled:opacity-60";
 
 interface Props {
   characterNames: string[];
@@ -35,7 +32,7 @@ interface ApiErrorBody {
 
 function FieldError({ message }: { message: string }) {
   return (
-    <p className="mt-1 flex items-center gap-1 text-xs text-red-300">
+    <p className="text-destructive mt-1 flex items-center gap-1 text-xs font-medium">
       <CircleAlert className="size-3" />
       {message}
     </p>
@@ -110,11 +107,11 @@ export default function SceneGenerator({ characterNames }: Props) {
     <div className="space-y-6">
       <form className="space-y-4" onSubmit={handleSubmit} noValidate>
         <div>
-          <label htmlFor="characterName" className="mb-1 block text-sm text-blue-100/80">
+          <label htmlFor="characterName" className="text-foreground mb-1 block text-sm font-medium">
             Character
           </label>
           <div className="relative">
-            <span className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-white/40">
+            <span className="text-muted-foreground absolute inset-y-0 left-3 flex items-center">
               <User className="size-4" />
             </span>
             <select
@@ -126,19 +123,16 @@ export default function SceneGenerator({ characterNames }: Props) {
                 setCharacterName(e.target.value);
                 if (errors.characterName) setErrors((prev) => ({ ...prev, characterName: undefined }));
               }}
-              className={cn(
-                fieldBase,
-                "appearance-none pr-10 pl-10",
-                errors.characterName ? "border-red-400/60 focus:ring-red-400" : "border-white/20 focus:ring-purple-400",
-              )}
+              // Same look as `FormField` (which only renders an <input>).
+              className={cn(inputClass(Boolean(errors.characterName)), "appearance-none pr-10 pl-10")}
             >
               {characterNames.map((name) => (
-                <option key={name} value={name} className="bg-slate-900 text-white">
+                <option key={name} value={name} className="bg-card text-foreground">
                   {name}
                 </option>
               ))}
             </select>
-            <span className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-white/40">
+            <span className="text-muted-foreground pointer-events-none absolute inset-y-0 right-3 flex items-center">
               <ChevronDown className="size-4" />
             </span>
           </div>
@@ -146,7 +140,7 @@ export default function SceneGenerator({ characterNames }: Props) {
         </div>
 
         <div>
-          <label htmlFor="scenePrompt" className="mb-1 block text-sm text-blue-100/80">
+          <label htmlFor="scenePrompt" className="text-foreground mb-1 block text-sm font-medium">
             Scene
           </label>
           <textarea
@@ -160,11 +154,7 @@ export default function SceneGenerator({ characterNames }: Props) {
               if (errors.scenePrompt) setErrors((prev) => ({ ...prev, scenePrompt: undefined }));
             }}
             placeholder="e.g. Baking cookies in a cozy kitchen on a snowy evening"
-            className={cn(
-              fieldBase,
-              "resize-y",
-              errors.scenePrompt ? "border-red-400/60 focus:ring-red-400" : "border-white/20 focus:ring-purple-400",
-            )}
+            className={cn(inputClass(Boolean(errors.scenePrompt)), "resize-y")}
           />
           {errors.scenePrompt ? (
             <FieldError message={errors.scenePrompt} />
@@ -172,7 +162,7 @@ export default function SceneGenerator({ characterNames }: Props) {
             <p
               className={cn(
                 "mt-1 text-xs",
-                promptLength > MAX_SCENE_PROMPT_LENGTH ? "text-red-300" : "text-blue-100/50",
+                promptLength > MAX_SCENE_PROMPT_LENGTH ? "text-destructive font-medium" : "text-muted-foreground",
               )}
             >
               {promptLength}/{MAX_SCENE_PROMPT_LENGTH} characters
@@ -183,14 +173,10 @@ export default function SceneGenerator({ characterNames }: Props) {
         <ServerError message={serverError} />
 
         {/* Mirrors `SubmitButton`, which relies on `useFormStatus` and only tracks native form actions. */}
-        <Button
-          type="submit"
-          disabled={pending}
-          className="w-full rounded-lg bg-purple-600 px-4 py-2 font-medium text-white transition-colors hover:bg-purple-500"
-        >
+        <Button type="submit" size="lg" disabled={pending} className="w-full">
           {pending ? (
             <span className="flex items-center gap-2">
-              <span className="size-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+              <span className="border-primary-foreground/30 border-t-primary-foreground size-4 animate-spin rounded-full border-2" />
               Generating...
             </span>
           ) : (
@@ -204,15 +190,15 @@ export default function SceneGenerator({ characterNames }: Props) {
 
       <div aria-live="polite" role="status">
         {pending ? (
-          <div className="flex items-start gap-3 rounded-xl border border-white/10 bg-white/5 p-4 text-sm">
-            <span className="mt-0.5 size-5 shrink-0 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+          <div className="border-border bg-muted flex items-start gap-3 rounded-xl border-2 border-dashed p-4 text-sm">
+            <span className="border-primary/30 border-t-primary mt-0.5 size-5 shrink-0 animate-spin rounded-full border-2" />
             <div className="space-y-1">
-              <p className="text-white">
+              <p className="text-foreground">
                 Generating and checking your scene…{" "}
-                <span className="inline-block min-w-[3ch] tabular-nums">{elapsed}</span>s
+                <span className="inline-block min-w-[3ch] font-semibold tabular-nums">{elapsed}</span>s
               </p>
               {elapsed >= SLOW_THRESHOLD_SECONDS ? (
-                <p className="text-blue-100/60">
+                <p className="text-muted-foreground">
                   Still working — if the first image didn&apos;t match your character, we&apos;re trying again (up to{" "}
                   {MAX_ATTEMPTS_PER_SCENE} times). Please keep this tab open.
                 </p>
@@ -223,16 +209,16 @@ export default function SceneGenerator({ characterNames }: Props) {
       </div>
 
       {scene && !pending ? (
-        <figure className="space-y-3 rounded-xl border border-white/10 bg-white/5 p-4">
+        <figure className="sketch-border marker-shadow bg-card space-y-3 p-4">
           {scene.imageUrl ? (
             <img
               src={scene.imageUrl}
               alt={`${scene.characterName}: ${scene.prompt}`}
-              className="w-full rounded-lg object-contain"
+              className="border-border w-full rounded-md border-2 object-contain"
             />
           ) : (
             <div
-              className="flex aspect-square w-full flex-col items-center justify-center gap-2 rounded-lg bg-white/10 px-4 text-center text-sm text-white/60"
+              className="border-border bg-muted text-muted-foreground flex aspect-square w-full flex-col items-center justify-center gap-2 rounded-md border-2 border-dashed px-4 text-center text-sm"
               role="img"
               aria-label={`${scene.characterName} (preview unavailable)`}
             >
@@ -241,8 +227,8 @@ export default function SceneGenerator({ characterNames }: Props) {
             </div>
           )}
           <figcaption className="space-y-1 text-sm">
-            <p className="font-medium text-white">{scene.characterName}</p>
-            <p className="break-words whitespace-pre-line text-blue-100/70">{scene.prompt}</p>
+            <p className="font-hand text-foreground text-lg">{scene.characterName}</p>
+            <p className="text-foreground break-words whitespace-pre-line">{scene.prompt}</p>
           </figcaption>
         </figure>
       ) : null}

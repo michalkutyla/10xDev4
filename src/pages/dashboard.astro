@@ -1,33 +1,26 @@
 ---
-import Layout from "@/layouts/Layout.astro";
+import PageShell from "@/components/PageShell.astro";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 
 const { user } = Astro.locals;
 ---
 
-<Layout title="Dashboard">
-  <div class="bg-cosmic flex min-h-screen items-center justify-center p-4">
-    <div class="rounded-2xl border border-white/10 bg-white/10 p-8 text-center text-white backdrop-blur-xl">
-      <h1 class="mb-4 bg-gradient-to-r from-blue-200 to-purple-200 bg-clip-text text-3xl font-bold text-transparent">
-        Dashboard
-      </h1>
-      <p class="text-blue-100/80">
-        Welcome, <span class="font-semibold text-white">{user?.email}</span>
-      </p>
-      <p class="mt-2 text-sm text-blue-100/50">This page is only for authenticated users.</p>
-      <a
-        href="/characters"
-        class="mt-6 inline-block rounded-lg bg-purple-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-purple-500"
-      >
-        Your characters
-      </a>
-      <form method="POST" action="/api/auth/signout" class="mt-6">
-        <button
-          type="submit"
-          class="rounded-lg border border-white/20 bg-white/10 px-4 py-2 text-sm transition-colors hover:bg-white/20"
-        >
-          Sign out
-        </button>
-      </form>
-    </div>
-  </div>
-</Layout>
+<PageShell title="Dashboard" width="sm">
+  <Card className="mt-8 text-center">
+    <h1 class="text-foreground mb-4 text-4xl">Dashboard</h1>
+    <p class="text-foreground">
+      Welcome, <span class="font-semibold">{user?.email}</span>
+    </p>
+    <p class="text-muted-foreground mt-2 text-sm">This page is only for authenticated users.</p>
+    {/* buttonVariants on a plain <a>: Button's asChild (Radix Slot) can't wrap Astro slot children. */}
+    <a href="/characters" class:list={buttonVariants({ className: "mt-6" })}>
+      Your characters
+    </a>
+    <form method="POST" action="/api/auth/signout" class="mt-6">
+      <Button type="submit" variant="outline">
+        Sign out
+      </Button>
+    </form>
+  </Card>
+</PageShell>

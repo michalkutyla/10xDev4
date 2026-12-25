@@ -3,7 +3,7 @@ project: DoodleFam
 version: 1
 status: draft
 created: 2026-09-27
-updated: 2026-10-23
+updated: 2026-11-13
 prd_version: 2
 main_goal: speed
 top_blocker: external
@@ -42,11 +42,11 @@ Najbardziej brakuje możliwości umieszczenia kilku postaci w jednej scenie; obe
 
 | ID   | Change ID                    | Outcome (user can …)                                                                                                     | Prerequisites | PRD refs                              | Status   |
 | ---- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------- | ------------------------------------- | -------- |
-| F-03 | multi-reference-spike        | (foundation) potwierdzone, ile postaci (2–5) generator utrzymuje spójnie w jednej próbie i jak sędzia ocenia każdą osobno | —             | FR-001, FR-002, Open Questions 1–2    | in-progress    |
+| F-03 | multi-reference-spike        | (foundation) potwierdzone, ile postaci (2–5) generator utrzymuje spójnie w jednej próbie i jak sędzia ocenia każdą osobno | —             | FR-001, FR-002, Open Questions 1–2    | in-progress |
 | S-06 | multi-character-scene        | użytkownik wybiera od 1 do 5 postaci i dostaje obraz zaakceptowany dla każdej z nich                                     | F-03          | US-01, FR-001, FR-002, FR-010         | proposed |
 | S-07 | multi-character-gallery      | użytkownik widzi w galerii sceny z odwołaniem do wszystkich postaci i zarządza nimi jak dziś                             | S-06          | FR-003, FR-004, FR-008, FR-009        | proposed |
 | S-08 | failed-characters-message    | użytkownik po wyczerpaniu prób widzi, które postacie nie przeszły weryfikacji                                            | S-06          | FR-011                                | proposed |
-| S-09 | drawing-look                 | użytkownik widzi na wszystkich stronach spójny, jaśniejszy, wesoły wygląd kojarzący się z rysowaniem                     | —             | FR-005                                | ready    |
+| S-09 | drawing-look                 | użytkownik widzi na wszystkich stronach spójny, jaśniejszy, wesoły wygląd kojarzący się z rysowaniem                     | —             | FR-005                                | done        |
 | S-10 | layers-research              | autor dostaje krótki raport z rekomendacją o scenach z warstwami, oparty na krótkim eksperymencie                       | —             | FR-007                                | ready    |
 
 ## Streams
@@ -136,7 +136,7 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Blockers:** —
 - **Unknowns:** —
 - **Risk:** Dotyka wszystkich stron, w tym tych, które zmieniają S-06/S-07; robiony równolegle może wymagać drobnego dopasowania zmienionych stron (Open Roadmap Question 4).
-- **Status:** ready
+- **Status:** done
 
 ### S-10: Raport o scenach z warstwami
 
@@ -192,3 +192,4 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **S-03: użytkownik dostaje tylko obraz zaakceptowany przez model-sędziego (po ewentualnych ponownych próbach), a po wyczerpaniu limitu prób — czytelny komunikat o niepowodzeniu** — Archived 2026-10-11 → `context/archive/2026-10-10-judge-verified-scene/`. Lesson: —.
 - **S-04: użytkownik przegląda historię/galerię swoich wygenerowanych scen** — Archived 2026-10-18 → `context/archive/2026-10-18-scene-gallery/`. Lesson: —.
 - **S-05: użytkownik podmienia obraz referencyjny postaci albo usuwa postać** — Archived 2026-10-20 → `context/archive/2026-10-18-edit-delete-character/`. Lesson: —.
+- **S-09: użytkownik widzi na wszystkich stronach spójny wygląd — jaśniejszy, bardziej wesoły, kojarzący się z rysowaniem — zamiast domyślnego szablonu.** — Archived 2026-11-13 → `context/archive/2026-11-13-drawing-look/`. Lesson: —.

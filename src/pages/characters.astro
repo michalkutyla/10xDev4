@@ -1,9 +1,12 @@
 ---
-import Layout from "@/layouts/Layout.astro";
-import Topbar from "@/components/Topbar.astro";
+import PageShell from "@/components/PageShell.astro";
 import CharacterForm from "@/components/characters/CharacterForm";
+import { Alert } from "@/components/ui/alert";
+import { Card } from "@/components/ui/card";
+import { TextLink } from "@/components/ui/text-link";
 import { createClient } from "@/lib/supabase";
 import { listCharacters } from "@/lib/services/characters";
+import { cn } from "@/lib/utils";
 import type { CharacterListItem } from "@/types";
 
 const error = Astro.url.searchParams.get("error");
@@ -27,69 +30,67 @@ if (!supabase) {
 }
 ---
 
-<Layout title="Characters">
-  <div class="bg-cosmic min-h-screen p-4 sm:p-8">
-    <Topbar />
+<PageShell title="Characters" width="lg">
+  <div class="grid gap-6 md:grid-cols-[minmax(0,22rem)_1fr]">
+    <Card as="section" className="h-fit p-8">
+      <h1 class="text-foreground mb-6 text-3xl">New character</h1>
+      <CharacterForm serverError={error} client:load />
+    </Card>
 
-    <div class="mx-auto grid max-w-5xl gap-6 md:grid-cols-[minmax(0,22rem)_1fr]">
-      <section class="h-fit rounded-2xl border border-white/10 bg-white/10 p-8 text-white backdrop-blur-xl">
-        <h1 class="mb-6 bg-gradient-to-r from-blue-200 to-purple-200 bg-clip-text text-2xl font-bold text-transparent">
-          New character
-        </h1>
-        <CharacterForm serverError={error} client:load />
-      </section>
-
-      <section class="rounded-2xl border border-white/10 bg-white/10 p-8 text-white backdrop-blur-xl">
-        <div class="mb-6 flex flex-wrap items-baseline justify-between gap-2">
-          <h2 class="bg-gradient-to-r from-blue-200 to-purple-200 bg-clip-text text-2xl font-bold text-transparent">
-            Your characters
-          </h2>
-          {characters.length > 0 && (
-            <a href="/scenes" class="text-sm text-purple-300 transition-colors hover:text-purple-100 hover:underline">
-              Generate a scene →
-            </a>
-          )}
-        </div>
-        {listError ? (
-          <p class="rounded-lg border border-red-500/30 bg-red-900/30 px-3 py-2 text-sm text-red-300">{listError}</p>
-        ) : characters.length === 0 ? (
-          <p class="text-sm text-blue-100/60">You have no characters yet. Create your first one with the form.</p>
-        ) : (
-          <ul class="grid grid-cols-2 gap-4 sm:grid-cols-3">
-            {characters.map((character) => (
-              <li class="rounded-xl border border-white/10 bg-white/5 transition-colors hover:bg-white/10">
-                <a
-                  href={`/characters/${character.id}`}
-                  aria-label={character.name}
-                  class="flex flex-col items-center gap-2 rounded-xl p-3 focus:ring-2 focus:ring-purple-400 focus:outline-none"
-                >
-                  {character.imageUrl ? (
-                    <img
-                      src={character.imageUrl}
-                      alt={character.name}
-                      width="128"
-                      height="128"
-                      loading="lazy"
-                      class="size-32 rounded-lg object-cover"
-                    />
-                  ) : (
-                    <div
-                      class="flex size-32 items-center justify-center rounded-lg bg-white/10 text-xs text-white/40"
-                      aria-label={`${character.name} (image unavailable)`}
-                      role="img"
-                    >
-                      No image
-                    </div>
-                  )}
-                  <span class="w-full truncate text-center text-sm font-medium" title={character.name}>
-                    {character.name}
-                  </span>
-                </a>
-              </li>
-            ))}
-          </ul>
+    <Card as="section" className="p-8">
+      <div class="mb-6 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 class="text-foreground text-3xl">Your characters</h2>
+        {characters.length > 0 && (
+          <TextLink href="/scenes" className="text-sm">
+            Generate a scene →
+          </TextLink>
         )}
-      </section>
-    </div>
+      </div>
+      {listError ? (
+        <Alert variant="error">{listError}</Alert>
+      ) : characters.length === 0 ? (
+        <p class="text-muted-foreground text-sm">You have no characters yet. Create your first one with the form.</p>
+      ) : (
+        <ul class="grid grid-cols-2 gap-4 sm:grid-cols-3">
+          {/* Sketchbook polaroids: outlined paper tiles, slightly tilted, that lift on hover. */}
+          {characters.map((character, index) => (
+            <li
+              class:list={cn(
+                "sketch-border marker-shadow bg-card transition-transform hover:scale-[1.03]",
+                index % 2 === 0 ? "-rotate-1" : "rotate-1",
+              )}
+            >
+              <a
+                href={`/characters/${character.id}`}
+                aria-label={character.name}
+                class="focus-visible:ring-ring/60 flex flex-col items-center gap-2 rounded-xl p-3 focus-visible:ring-[3px] focus-visible:outline-none"
+              >
+                {character.imageUrl ? (
+                  <img
+                    src={character.imageUrl}
+                    alt={character.name}
+                    width="128"
+                    height="128"
+                    loading="lazy"
+                    class="border-border size-32 rounded-md border-2 object-cover"
+                  />
+                ) : (
+                  <div
+                    class="border-border bg-muted text-muted-foreground flex size-32 items-center justify-center rounded-md border-2 border-dashed text-xs"
+                    aria-label={`${character.name} (image unavailable)`}
+                    role="img"
+                  >
+                    No image
+                  </div>
+                )}
+                <span class="font-hand text-foreground w-full truncate text-center text-lg" title={character.name}>
+                  {character.name}
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   </div>
-</Layout>
+</PageShell>
