@@ -336,38 +336,38 @@ None. No schema or storage changes.
 
 #### Automated
 
-- [x] 2.1 Full test suite passes: `npm test`
-- [x] 2.2 Lint passes: `npm run lint`
-- [x] 2.3 Type check passes: `npx astro sync && npx astro check`
-- [x] 2.4 Production build succeeds: `npm run build`
-- [x] 2.5 With the flag off the endpoint still returns 404, checked against the local dev server: `curl -s -o /dev/null -w "%{http_code}" -X POST -H "Origin: http://localhost:4321" http://localhost:4321/api/spike/generate` prints `404`
+- [x] 2.1 Full test suite passes: `npm test` — 861586e
+- [x] 2.2 Lint passes: `npm run lint` — 861586e
+- [x] 2.3 Type check passes: `npx astro sync && npx astro check` — 861586e
+- [x] 2.4 Production build succeeds: `npm run build` — 861586e
+- [x] 2.5 With the flag off the endpoint still returns 404, checked against the local dev server: `curl -s -o /dev/null -w "%{http_code}" -X POST -H "Origin: http://localhost:4321" http://localhost:4321/api/spike/generate` prints `404` — 861586e
 
 #### Manual
 
-- [x] 2.6 One real local call with 2 references (`SPIKE_ENABLED=true` in `.dev.vars` + restart `npm run dev`, then `npm run spike`) returns 200. It shows two per-character verdicts and a scene verdict, and the image in `tmp/spike/` shows both characters.
-- [x] 2.7 `SPIKE_ENABLED` is set back to `false` in `.dev.vars` afterwards and dev is restarted (the flag is read only at startup).
+- [x] 2.6 One real local call with 2 references (`SPIKE_ENABLED=true` in `.dev.vars` + restart `npm run dev`, then `npm run spike`) returns 200. It shows two per-character verdicts and a scene verdict, and the image in `tmp/spike/` shows both characters. — 861586e
+- [x] 2.7 `SPIKE_ENABLED` is set back to `false` in `.dev.vars` afterwards and dev is restarted (the flag is read only at startup). — 861586e
 
 ### Phase 3: References, matrix and scoring
 
 #### Automated
 
-- [x] 3.1 Lint passes, including the new scripts: `npm run lint`
-- [x] 3.2 `score` runs on the labelled CSV and prints the per-N table and the limit decision: `node scripts/multiref-bakeoff.mjs score`
+- [x] 3.1 Lint passes, including the new scripts: `npm run lint` — 4231a12
+- [x] 3.2 `score` runs on the labelled CSV and prints the per-N table and the limit decision: `node scripts/multiref-bakeoff.mjs score` — 4231a12
 
 #### Manual
 
-- [x] 3.3 The 5 generated references look like 5 clearly different characters with no held objects. Regenerate (`MULTIREF_FORCE=1`) if not.
-- [x] 3.4 `run` completed 15/15 images within budget (`SPIKE_ENABLED=true` in `.dev.vars` + restart dev, then back to `false` + restart).
-- [x] 3.5 All 50 `human_label` cells are filled (`match`/`mismatch`) by the human.
+- [x] 3.3 The 5 generated references look like 5 clearly different characters with no held objects. Regenerate (`MULTIREF_FORCE=1`) if not. — 4231a12
+- [x] 3.4 `run` completed 15/15 images within budget (`SPIKE_ENABLED=true` in `.dev.vars` + restart dev, then back to `false` + restart). — 4231a12
+- [x] 3.5 All 50 `human_label` cells are filled (`match`/`mismatch`) by the human. — 4231a12
 
 ### Phase 4: Production proof and results
 
 #### Automated
 
-- [ ] 4.1 After the flag is off again, the production endpoint returns 404: `curl -s -o /dev/null -w "%{http_code}" -X POST -H "Origin: <production-url>" <production-url>/api/spike/generate` prints `404`
-- [ ] 4.2 The results file exists with all required sections: `grep -cE "^## (Production proof|Matrix|Limit decision|Open Roadmap Questions|Cost|Judge|Recommendation for S-06)" context/changes/multi-reference-spike/spike-results.md` prints `7`
+- [x] 4.1 After the flag is off again, the production endpoint returns 404: `curl -s -o /dev/null -w "%{http_code}" -X POST -H "Origin: <production-url>" <production-url>/api/spike/generate` prints `404`
+- [x] 4.2 The results file exists with all required sections: `grep -cE "^## (Production proof|Matrix|Limit decision|Open Roadmap Questions|Cost|Judge|Recommendation for S-06)" context/changes/multi-reference-spike/spike-results.md` prints `7`
 
 #### Manual
 
-- [ ] 4.3 One 5-character call from production returned 200, with no limit errors in `wrangler tail`, and its numbers are recorded.
-- [ ] 4.4 The human agrees with the limit decision and the S-06 recommendation in `spike-results.md`.
+- [x] 4.3 One 5-character call from production returned 200, with no limit errors in `wrangler tail`, and its numbers are recorded.
+- [x] 4.4 The human agrees with the limit decision and the S-06 recommendation in `spike-results.md`.
