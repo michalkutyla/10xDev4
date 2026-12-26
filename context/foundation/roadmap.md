@@ -3,7 +3,7 @@ project: DoodleFam
 version: 1
 status: draft
 created: 2026-09-27
-updated: 2026-12-25
+updated: 2026-12-26
 prd_version: 2
 main_goal: speed
 top_blocker: external
@@ -18,6 +18,7 @@ milestone_status: open
 > Edit-in-place; the next milestone continues this file. Archive only when an independent roadmap replaces it.
 > Slices below are listed in dependency order. The "At a glance" table is the index.
 > Identyfikatory M-2 kontynuują numerację M-1 (F-03, S-06…), żeby nie myliły się z wpisami w `## Done`. `PRD refs` wskazują na `prd-v2.md`.
+- **S-06: użytkownik wybiera w generatorze od 1 do 5 postaci, opisuje scenę i dostaje obraz zaakceptowany dopiero wtedy, gdy każda z postaci przejdzie weryfikację wyglądu, w niezmienionym limicie prób; istniejące sceny zostają scenami z jedną postacią.** — Archived 2026-12-26 → `context/archive/2026-12-25-multi-character-scene/`. Lesson: —.
 
 ## Milestone
 
@@ -43,7 +44,7 @@ Najbardziej brakuje możliwości umieszczenia kilku postaci w jednej scenie; obe
 | ID   | Change ID                    | Outcome (user can …)                                                                                                     | Prerequisites | PRD refs                              | Status   |
 | ---- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------- | ------------------------------------- | -------- |
 | F-03 | multi-reference-spike        | (foundation) potwierdzone, ile postaci (2–5) generator utrzymuje spójnie w jednej próbie i jak sędzia ocenia każdą osobno | —             | FR-001, FR-002, Open Questions 1–2    | done |
-| S-06 | multi-character-scene        | użytkownik wybiera od 1 do 5 postaci i dostaje obraz zaakceptowany dla każdej z nich                                     | F-03          | US-01, FR-001, FR-002, FR-010         | in-progress |
+| S-06 | multi-character-scene        | użytkownik wybiera od 1 do 5 postaci i dostaje obraz zaakceptowany dla każdej z nich                                     | F-03          | US-01, FR-001, FR-002, FR-010         | done        |
 | S-07 | multi-character-gallery      | użytkownik widzi w galerii sceny z odwołaniem do wszystkich postaci i zarządza nimi jak dziś                             | S-06          | FR-003, FR-004, FR-008, FR-009        | proposed |
 | S-08 | failed-characters-message    | użytkownik po wyczerpaniu prób widzi, które postacie nie przeszły weryfikacji                                            | S-06          | FR-011                                | proposed |
 | S-09 | drawing-look                 | użytkownik widzi na wszystkich stronach spójny, jaśniejszy, wesoły wygląd kojarzący się z rysowaniem                     | —             | FR-005                                | done        |
@@ -100,7 +101,7 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Unknowns:**
   - Ostateczny limit postaci (5 albo mniej) — wynika z F-03. — Owner: user. Block: no.
 - **Risk:** Zmienia regułę domenową i model sceny naraz; izolacja kont i „tylko zaakceptowane obrazy” muszą przetrwać zmianę modelu, a stare sceny nie mogą zniknąć.
-- **Status:** in-progress
+- **Status:** done
 
 ### S-07: Galeria i zarządzanie przy wielu postaciach
 
