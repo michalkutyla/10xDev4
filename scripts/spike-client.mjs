@@ -54,10 +54,10 @@ export async function signIn(baseUrl, email, password) {
   return { baseUrl: origin, jar };
 }
 
-async function readReference(referencePath) {
+async function readReference(referencePath, label = "reference") {
   const mediaType = REFERENCE_MEDIA_TYPES[path.extname(referencePath).toLowerCase()];
   if (!mediaType) {
-    throw new Error(`Unsupported reference extension: ${referencePath} (use .png, .jpg, .jpeg or .webp)`);
+    throw new Error(`Unsupported ${label} extension: ${referencePath} (use .png, .jpg, .jpeg or .webp)`);
   }
   const bytes = await readFile(referencePath);
   return new Blob([bytes], { type: mediaType });
@@ -67,9 +67,14 @@ async function readReference(referencePath) {
  * Sends reference image(s) + scene prompt to the spike endpoint.
  * Either `referencePath` (one reference, no name: the endpoint defaults it) or
  * `references: [{ path, name }, ...]` (1-5 named references, sent in this order).
+ * `candidatePath` (optional): judge-only mode, the endpoint judges this image instead of generating one
+ * (`scenePrompt` may then be omitted).
  * Returns `{ status, ok, body, wallMs }`; `body` is the parsed JSON (or `{ raw }` when it is not JSON).
  */
-export async function callSpike(session, { referencePath, references, scenePrompt, generatorModel }) {
+export async function callSpike(
+  session,
+  { referencePath, references, scenePrompt, generatorModel, judgeModel, candidatePath },
+) {
   const form = new FormData();
   if (references) {
     for (const reference of references) {
@@ -79,8 +84,12 @@ export async function callSpike(session, { referencePath, references, scenePromp
   } else {
     form.append("reference", await readReference(referencePath), path.basename(referencePath));
   }
-  form.append("scenePrompt", scenePrompt);
+  if (scenePrompt !== undefined) form.append("scenePrompt", scenePrompt);
   if (generatorModel) form.append("generatorModel", generatorModel);
+  if (judgeModel) form.append("judgeModel", judgeModel);
+  if (candidatePath) {
+    form.append("candidate", await readReference(candidatePath, "candidate"), path.basename(candidatePath));
+  }
 
   const startedAt = Date.now();
   const response = await fetch(new URL("/api/spike/generate", session.baseUrl), {

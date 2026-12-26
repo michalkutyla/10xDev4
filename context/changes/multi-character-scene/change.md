@@ -1,0 +1,39 @@
+---
+change_id: multi-character-scene
+title: Multi-character scene (S-06)
+status: implementing
+created: 2026-12-25
+updated: 2026-12-26
+archived_at: null
+---
+
+## Notes
+
+Roadmap S-06 (M-2, north star): the user picks 1–5 characters, describes a scene and gets an image accepted only when every character passes appearance verification, within the unchanged attempt limit. Existing scenes stay single-character scenes.
+
+Inputs from F-03 (`context/archive/2026-10-23-multi-reference-spike/spike-results.md`):
+- Limit 5 characters. Per-character match is 92% at N = 5, but only 60% of scenes have every character right.
+- One judge call per character, in parallel. The judge accepted all 50 checks and missed every real mismatch, so tighten its instruction on proportions and features copied between characters. Test it on the 3 known false accepts.
+- Give relative height and age in the generate prompt.
+- An attempt at N = 5 takes about 40 s; 3 attempts take about 2 min (progress UI; Open Roadmap Question 5).
+- Worst case is $0.25 per scene at N = 5.
+
+### Phase 1 result: judge re-check FAILED, risk accepted (2026-12-26)
+
+`scripts/rejudge-known.mjs` re-judged the 3 F-03 images with the stricter multi-character instruction and with `proportions` critical when N > 1. That is 13 characters, 3 of them known misses (Tim in 5/01, 5/02 and 3/04).
+
+| Run | Judge | Known misses rejected | Good characters rejected |
+| --- | --- | --- | --- |
+| 1 | Haiku 4.5 | 0/3 | 0/10 |
+| 2 | Sonnet 5.5 | 0/3 | 2/10 (hidden footwear read as an outfit mismatch) |
+| 3, 4 (footwear rule softened: hidden shoes are not evidence) | Haiku 4.5 | 0/3 | 1/10 (3/04 Max, judge hallucinated hair and proportions) |
+
+A diagnostic look at Tim in 5/01 showed the judge describing him as "clearly smaller than the adults" and wearing "laced sneakers", although he is drawn adult-sized in boots. So this is a perception limit of both models, not a problem with the instruction wording.
+
+Decision (human, 2026-12-26):
+- Accept the risk and continue S-06 with Haiku 4.5.
+- Keep the stricter rules and the softened footwear rule.
+- Keep `judgeModel` selectable in the spike only.
+- Plan a separate judge-quality change after S-06.
+
+Progress row 1.5 stays unchecked, because its bar was not met. Total spend on the check was about $0.45.

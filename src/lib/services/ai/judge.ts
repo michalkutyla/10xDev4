@@ -8,6 +8,10 @@ import { AiProviderError, isRecord, openRouterRequest, toDataUrl, type ImageInpu
 
 export const JUDGE_MODEL = "anthropic/claude-haiku-4.5";
 
+/** Judge models the spike may compare (S-06 Phase 1); production uses `JUDGE_MODEL`. */
+export const JUDGE_MODELS = ["anthropic/claude-haiku-4.5", "anthropic/claude-sonnet-5.5"] as const;
+export type JudgeModel = (typeof JUDGE_MODELS)[number];
+
 /** Fixed order of the checklist; `JudgeResult.checks` follows it. */
 export const JUDGE_FEATURES = [
   "hair",
@@ -61,6 +65,11 @@ function multiCharacterInstruction({ characterName, otherCharacterCount }: Multi
       "Evaluate ONLY that figure; ignore every other character in the candidate, and do not borrow features from them.",
     `If no figure in Image 2 (CANDIDATE) matches ${characterName}, do not answer \`match\` for ${CRITICAL_FEATURES.join(", ")}: answer \`mismatch\` and say in the evidence that ${characterName} was not found.`,
     "Decide, feature by feature, whether that figure has the same appearance as the character in Image 1 (REFERENCE).",
+    `The figure must keep the apparent age and build of ${characterName} in Image 1 (REFERENCE): a child stays clearly child-sized next to the adults in the scene, ` +
+      "and an adult stays adult-sized. A figure whose apparent age, size or build differs from the reference is a `mismatch` for proportions.",
+    `A feature that matches a different character in the scene but not ${characterName} in Image 1 (REFERENCE) is a \`mismatch\`, not a \`match\`.`,
+    "Footwear is part of outfit: visible shoes, boots, sneakers or slippers that differ from the reference are an outfit `mismatch`; " +
+      "footwear that is hidden or cropped is not evidence either way and must not turn outfit into a `mismatch` on its own.",
     "Ignore pose, facial expression, background, lighting and composition: they are expected to differ.",
     "Also ignore objects the character holds or interacts with in either image: the scene decides those, they are not part of the character's appearance.",
     "For each feature answer `match`, `mismatch`, or `not_visible` (the feature cannot be seen on that figure in the candidate), with a short evidence sentence:",
@@ -121,6 +130,8 @@ export interface JudgeSceneInput {
   candidate: ImageInput;
   /** Absent: the single-character instruction (request identical to S-03). */
   multiCharacter?: MultiCharacterJudging;
+  /** Defaults to `JUDGE_MODEL`; the request is unchanged when absent. */
+  model?: JudgeModel;
   apiKey: string;
   /** See `OpenRouterRequestOptions.baseUrl`. */
   baseUrl?: string;
@@ -158,6 +169,7 @@ export async function judgeScene({
   reference,
   candidate,
   multiCharacter,
+  model = JUDGE_MODEL,
   apiKey,
   baseUrl,
 }: JudgeSceneInput): Promise<JudgeResult> {
@@ -166,7 +178,7 @@ export async function judgeScene({
   const { json, costUsd } = await openRouterRequest(
     "/chat/completions",
     {
-      model: JUDGE_MODEL,
+      model,
       messages: [
         {
           role: "user",
@@ -193,22 +205,36 @@ export async function judgeScene({
     checks: JUDGE_FEATURES.map((feature) => ({ feature, ...checks[feature] })),
     summary,
     costUsd,
-    model: JUDGE_MODEL,
+    model,
     durationMs,
   };
+}
+
+export interface VerdictOptions {
+  /**
+   * The candidate shows several characters (F-03/S-06): `proportions` becomes critical, so a child drawn
+   * adult-sized (or the reverse) rejects on its own.
+   */
+  multiCharacter?: boolean;
 }
 
 /**
  * The server-side accept/reject rule. Rejects on any critical mismatch, on 2 or more minor mismatches,
  * or when no critical feature is visible; accepts otherwise. A feature missing from `checks` counts as not visible.
+ * With `multiCharacter`, `proportions` is critical too; without options the rule is unchanged.
  */
-export function computeVerdict(checks: FeatureCheck[]): Verdict {
+export function computeVerdict(checks: FeatureCheck[], options: VerdictOptions = {}): Verdict {
+  const criticalFeatures: readonly JudgeFeature[] = options.multiCharacter
+    ? [...CRITICAL_FEATURES, "proportions"]
+    : CRITICAL_FEATURES;
   const byFeature = new Map(checks.map((check) => [check.feature, check]));
   const mismatches = checks.filter((check) => check.result === "mismatch");
   const reasons = mismatches.map((check) => `${check.feature}: ${check.evidence}`);
 
-  const criticalMismatch = mismatches.some((check) => CRITICAL_FEATURES.includes(check.feature));
-  const minorMismatches = mismatches.filter((check) => MINOR_FEATURES.includes(check.feature)).length;
+  const criticalMismatch = mismatches.some((check) => criticalFeatures.includes(check.feature));
+  const minorMismatches = mismatches.filter(
+    (check) => MINOR_FEATURES.includes(check.feature) && !criticalFeatures.includes(check.feature),
+  ).length;
   const noCriticalVisible = CRITICAL_FEATURES.every(
     (feature) => (byFeature.get(feature)?.result ?? "not_visible") === "not_visible",
   );

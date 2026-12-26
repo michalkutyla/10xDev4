@@ -1,4 +1,5 @@
 // F-02/F-03 spike: one generate on 1-5 named reference images, then one judge per character in parallel.
+// Judge-only mode (S-06): an optional `candidate` image skips generate and judges that image instead.
 // Protected and switched off by default. Returns JSON (not redirects): the caller is a script, not a form.
 
 import type { APIRoute } from "astro";
@@ -6,27 +7,31 @@ import { OPENROUTER_API_KEY, SPIKE_ENABLED } from "astro:env/server";
 import { z } from "zod";
 
 import { MAX_NAME_LENGTH, MAX_REFERENCE_BYTES, REFERENCE_MEDIA_TYPES } from "@/lib/characters-constants";
-import { AiProviderError, type AiErrorKind } from "@/lib/services/ai/openrouter";
+import { AiProviderError, toBase64, type AiErrorKind } from "@/lib/services/ai/openrouter";
 import {
   DEFAULT_GENERATOR_MODEL,
   GENERATOR_MODELS,
   MAX_SCENE_CHARACTERS,
   generateScene,
 } from "@/lib/services/ai/imageGenerator";
-import { JUDGE_MODEL, computeVerdict, judgeScene } from "@/lib/services/ai/judge";
+import { JUDGE_MODEL, JUDGE_MODELS, computeVerdict, judgeScene } from "@/lib/services/ai/judge";
 
 export const prerender = false;
 
 /** Name used when a single reference is sent without a `name` field (F-02 clients such as scripts/bakeoff.mjs). */
 const DEFAULT_SINGLE_CHARACTER_NAME = "Character";
 
-const referenceFileSchema = z
-  .instanceof(File, { message: "reference must be a file" })
-  .refine((file) => (REFERENCE_MEDIA_TYPES as readonly string[]).includes(file.type), {
-    message: `reference must be one of: ${REFERENCE_MEDIA_TYPES.join(", ")}`,
-  })
-  .refine((file) => file.size > 0, { message: "reference is empty" })
-  .refine((file) => file.size <= MAX_REFERENCE_BYTES, { message: "reference must be at most 4 MB" });
+function imageFileSchema(label: string) {
+  return z
+    .instanceof(File, { message: `${label} must be a file` })
+    .refine((file) => (REFERENCE_MEDIA_TYPES as readonly string[]).includes(file.type), {
+      message: `${label} must be one of: ${REFERENCE_MEDIA_TYPES.join(", ")}`,
+    })
+    .refine((file) => file.size > 0, { message: `${label} is empty` })
+    .refine((file) => file.size <= MAX_REFERENCE_BYTES, { message: `${label} must be at most 4 MB` });
+}
+
+const referenceFileSchema = imageFileSchema("reference");
 
 const spikeRequestSchema = z
   .object({
@@ -37,12 +42,19 @@ const spikeRequestSchema = z
     name: z.array(
       z.string({ message: "name must be text" }).trim().min(1, { message: "name is empty" }).max(MAX_NAME_LENGTH),
     ),
-    scenePrompt: z.string().trim().min(1).max(1000),
+    scenePrompt: z.string().trim().min(1).max(1000).optional(),
     generatorModel: z.enum(GENERATOR_MODELS).optional(),
+    judgeModel: z.enum(JUDGE_MODELS).optional(),
+    /** Judge-only mode: judge this image against the references instead of generating one. */
+    candidate: imageFileSchema("candidate").optional(),
   })
   .refine((data) => data.name.length === data.reference.length, {
     message: "send exactly one name per reference",
     path: ["name"],
+  })
+  .refine((data) => data.candidate !== undefined || data.scenePrompt !== undefined, {
+    message: "scenePrompt is required unless a candidate is sent",
+    path: ["scenePrompt"],
   });
 
 const PROVIDER_ERROR_STATUS: Partial<Record<AiErrorKind, number>> = {
@@ -96,6 +108,8 @@ export const POST: APIRoute = async ({ request, locals }) => {
     name: referenceEntries.length === 1 && nameEntries.length === 0 ? [DEFAULT_SINGLE_CHARACTER_NAME] : nameEntries,
     scenePrompt: field(form, "scenePrompt"),
     generatorModel: field(form, "generatorModel"),
+    judgeModel: field(form, "judgeModel"),
+    candidate: field(form, "candidate"),
   });
   if (!parsed.success) {
     return errorResponse(400, "invalid_request", "Validation failed", {
@@ -103,7 +117,14 @@ export const POST: APIRoute = async ({ request, locals }) => {
     });
   }
 
-  const { reference: referenceFiles, name: names, scenePrompt, generatorModel = DEFAULT_GENERATOR_MODEL } = parsed.data;
+  const {
+    reference: referenceFiles,
+    name: names,
+    scenePrompt,
+    generatorModel = DEFAULT_GENERATOR_MODEL,
+    judgeModel = JUDGE_MODEL,
+    candidate: candidateFile,
+  } = parsed.data;
   const characterCount = referenceFiles.length;
   const apiKey = OPENROUTER_API_KEY;
   const startedAt = Date.now();
@@ -115,7 +136,29 @@ export const POST: APIRoute = async ({ request, locals }) => {
         image: { bytes: new Uint8Array(await file.arrayBuffer()), mediaType: file.type },
       })),
     );
-    const image = await generateScene({ references, scenePrompt, model: generatorModel, apiKey });
+    let image: {
+      bytes: Uint8Array;
+      mediaType: string;
+      base64: string;
+      model: string | null;
+      durationMs: number;
+      costUsd: number | null;
+    };
+    if (candidateFile) {
+      // Judge-only: no generate call, so its time and cost are zero.
+      const bytes = new Uint8Array(await candidateFile.arrayBuffer());
+      image = {
+        bytes,
+        mediaType: candidateFile.type,
+        base64: toBase64(bytes),
+        model: null,
+        durationMs: 0,
+        costUsd: 0,
+      };
+    } else {
+      // The schema requires scenePrompt whenever there is no candidate.
+      image = await generateScene({ references, scenePrompt: scenePrompt ?? "", model: generatorModel, apiKey });
+    }
     const candidate = { bytes: image.bytes, mediaType: image.mediaType };
 
     const judgesStartedAt = Date.now();
@@ -124,6 +167,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
         judgeScene({
           reference: ref.image,
           candidate,
+          model: judgeModel,
           apiKey,
           ...(characterCount > 1
             ? { multiCharacter: { characterName: ref.name, otherCharacterCount: characterCount - 1 } }
@@ -136,7 +180,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
 
     const characters = references.map((ref, index) => ({
       name: ref.name,
-      verdict: computeVerdict(judged[index].checks),
+      verdict: computeVerdict(judged[index].checks, { multiCharacter: characterCount > 1 }),
       checks: judged[index].checks,
       judgeMs: judged[index].durationMs,
       judgeUsd: judged[index].costUsd,
@@ -145,7 +189,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
 
     return json(
       {
-        models: { generator: image.model, judge: JUDGE_MODEL },
+        models: { generator: image.model, judge: judgeModel },
         image: { mediaType: image.mediaType, base64: image.base64 },
         characters,
         scene: { accepted: characters.every((character) => character.verdict.accepted) },
@@ -165,8 +209,8 @@ export const POST: APIRoute = async ({ request, locals }) => {
     );
   } catch (error) {
     const context = {
-      generatorModel,
-      judgeModel: JUDGE_MODEL,
+      generatorModel: candidateFile ? null : generatorModel,
+      judgeModel,
       characterCount,
       referenceBytes: referenceFiles.map((file) => file.size),
       elapsedMs: Date.now() - startedAt,

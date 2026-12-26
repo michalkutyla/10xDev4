@@ -29,7 +29,9 @@ function multiCharacterPromptPrefix(names: readonly string[]): string {
     `Draw the exact ${names.length} characters shown in the ${names.length} reference images together in the scene described below. ` +
     `The reference images are in this order: ${imageNames}. ` +
     "Keep every character's appearance identical to their own reference: same hair, face, eyes, skin, outfit, " +
-    "accessories and body proportions; do not mix features between characters. Use a simple hand-drawn " +
+    "accessories and body proportions; do not mix features between characters. " +
+    "Each character keeps the apparent age, size and footwear of their own reference relative to the others: " +
+    "a child stays child-sized next to adults, an adult stays adult-sized. Use a simple hand-drawn " +
     "diary-comic doodle style for every character: black ink lines on white paper, no colour fills and no shading. " +
     "Scene: "
   );

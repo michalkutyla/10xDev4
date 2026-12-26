@@ -94,6 +94,26 @@ describe("computeVerdict", () => {
   it("accepts when only some critical features are not visible", () => {
     expect(computeVerdict(checks({ hair: "not_visible", accessories: "not_visible" })).accepted).toBe(true);
   });
+
+  it("still accepts a lone proportions mismatch without the multi-character option", () => {
+    expect(computeVerdict(checks({ proportions: "mismatch" })).accepted).toBe(true);
+    expect(computeVerdict(checks({ proportions: "mismatch" }), {}).accepted).toBe(true);
+  });
+
+  it("rejects a lone proportions mismatch in multi-character mode", () => {
+    const verdict = computeVerdict(checks({ proportions: "mismatch" }), { multiCharacter: true });
+    expect(verdict.accepted).toBe(false);
+    expect(verdict.reasons).toEqual(["proportions: proportions evidence"]);
+  });
+
+  it("keeps the other rules in multi-character mode", () => {
+    expect(computeVerdict(checks(), { multiCharacter: true })).toEqual({ accepted: true, reasons: [] });
+    expect(computeVerdict(checks({ eyes: "mismatch" }), { multiCharacter: true }).accepted).toBe(true);
+    expect(computeVerdict(checks({ eyes: "mismatch", skin: "mismatch" }), { multiCharacter: true }).accepted).toBe(
+      false,
+    );
+    expect(computeVerdict(checks({ outfit: "mismatch" }), { multiCharacter: true }).accepted).toBe(false);
+  });
 });
 
 describe("generateScene", () => {
@@ -235,6 +255,20 @@ describe("generateScene", () => {
     expect(prompt).toContain("doodle style");
     expect(prompt.indexOf("Image 3 is C")).toBeLessThan(prompt.indexOf("Scene: at the zoo"));
     expect(prompt.endsWith("Scene: at the zoo")).toBe(true);
+    // S-06: each character keeps their own reference's apparent age, size and footwear relative to the others.
+    expect(prompt).toContain(
+      "Each character keeps the apparent age, size and footwear of their own reference relative to the others",
+    );
+  });
+
+  it("keeps the relative age/size sentence out of the single-reference prompt", async () => {
+    const fetchMock = stubFetch(jsonResponse({ data: [{ b64_json: "AQID" }], usage: { cost: 0.013 } }));
+
+    await generateScene({ references: SINGLE, scenePrompt: "x", apiKey: API_KEY });
+
+    const prompt = requestBody(fetchMock).prompt as string;
+    expect(prompt).not.toContain("apparent age");
+    expect(prompt).not.toContain("footwear");
   });
 
   it.each([0, MAX_SCENE_CHARACTERS + 1])(
@@ -323,12 +357,21 @@ describe("judgeScene", () => {
     expect(text).toContain("Evaluate ONLY that figure");
     expect(text).toMatch(/If no figure .* matches Bob, do not answer `match`/);
     expect(text).toMatch(/accessories: signature accessories WORN/);
+    // S-06: the F-03 failure modes (child drawn adult-sized, features borrowed from another character, wrong shoes).
+    expect(text).toContain("must keep the apparent age and build of Bob");
+    expect(text).toContain("a child stays clearly child-sized next to the adults");
+    expect(text).toContain("an adult stays adult-sized");
+    expect(text).toMatch(/matches a different character in the scene but not Bob .* is a `mismatch`/);
+    expect(text).toMatch(/Footwear is part of outfit/);
+    expect(text).toMatch(/footwear that is hidden or cropped is not evidence/);
 
     // Only the instruction text differs; model, schema and everything else are shared.
     const { messages: _singleMessages, ...singleRest } = single;
     const { messages: _multiMessages, ...multiRest } = multi;
     expect(multiRest).toEqual(singleRest);
     expect(single.messages[0]?.content[2]?.text).not.toContain("several characters");
+    expect(single.messages[0]?.content[2]?.text).not.toContain("apparent age");
+    expect(single.messages[0]?.content[2]?.text).not.toContain("Footwear");
   });
 
   it("returns one check per feature in a fixed order, with summary and cost", async () => {
