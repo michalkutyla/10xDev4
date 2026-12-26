@@ -495,14 +495,14 @@ Replace the single select with an accessible checkbox group in the S-09 style, e
 
 #### Automated
 
-- [x] 4.1 E2E suite passes, including the new 2-character spec: `npx playwright test`
-- [x] 4.2 Full test suite passes: `npm test`
-- [x] 4.3 Lint passes: `npm run lint`
-- [x] 4.4 Type check passes: `npx astro sync && npx astro check`
-- [x] 4.5 Production build succeeds: `npm run build`
+- [x] 4.1 E2E suite passes, including the new 2-character spec: `npx playwright test` — 21a09e3
+- [x] 4.2 Full test suite passes: `npm test` — 21a09e3
+- [x] 4.3 Lint passes: `npm run lint` — 21a09e3
+- [x] 4.4 Type check passes: `npx astro sync && npx astro check` — 21a09e3
+- [x] 4.5 Production build succeeds: `npm run build` — 21a09e3
 
 #### Manual
 
-- [x] 4.6 UI with 2 real characters: image with both, both names in the caption and in the gallery
-- [x] 4.7 A 6th checkbox cannot be checked, and unchecking all of them shows the validation error
-- [x] 4.8 With one character the generator behaves as before (caption shape, exhaustion message)
+- [x] 4.6 UI with 2 real characters: image with both, both names in the caption and in the gallery — 21a09e3
+- [x] 4.7 A 6th checkbox cannot be checked, and unchecking all of them shows the validation error — 21a09e3
+- [x] 4.8 With one character the generator behaves as before (caption shape, exhaustion message) — 21a09e3
