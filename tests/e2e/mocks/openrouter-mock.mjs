@@ -1,18 +1,27 @@
 // Local stand-in for OpenRouter during E2E runs. The app calls OpenRouter server-side, so page.route() can't
 // intercept it; the E2E build points OPENROUTER_BASE_URL here instead (see playwright.config.ts).
 //
-// - POST /images: returns ACCEPT_PNG, or REJECT_PNG when the scene prompt contains REJECT_MARKER.
+// - POST /images: returns ACCEPT_PNG, or REJECT_PNG when the scene prompt contains REJECT_MARKER. A prompt with
+//   `[e2e:judge-rejects:<Name>]` gets REJECT_PNG with a tEXt chunk naming that one character.
 // - POST /chat/completions (judge): every feature "match" for ACCEPT_PNG; "mismatch" on hair (a critical
-//   feature) for REJECT_PNG, so the app's verdict rule rejects it.
+//   feature) for REJECT_PNG, so the app's verdict rule rejects it. A REJECT_PNG that names a character is
+//   rejected only by the judge call for that character (the name in the multi-character instruction); every
+//   other character's judge call accepts it.
 // - GET (any path): 200, so Playwright's webServer url check knows the mock is up.
 // - Anything else: 503.
 import { Buffer } from "node:buffer";
 import console from "node:console";
 import { createServer } from "node:http";
 import process from "node:process";
+import { crc32 } from "node:zlib";
 
 const PORT = Number(process.env.OPENROUTER_MOCK_PORT ?? 3199);
 const REJECT_MARKER = "[e2e:judge-rejects]";
+const REJECT_ONE_MARKER = /\[e2e:judge-rejects:([^\]]+)\]/;
+// tEXt keyword carrying the one character the judge must reject.
+const REJECTED_KEYWORD = "e2e-rejected-character";
+// Matches `multiCharacterInstruction` in src/lib/services/ai/judge.ts (same pattern as tests/support/route-harness.ts).
+const JUDGED_CHARACTER = /Image 1 \(REFERENCE\) shows one character, (.+?)\. Image 2 \(CANDIDATE\)/;
 // 8x8 solid-colour PNGs: green (accepted) and red (rejected).
 const ACCEPT_PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOQWxCFFTEMLQkAS11GAWPVZ1cAAAAASUVORK5CYII=";
@@ -41,6 +50,49 @@ function judgeContent(rejected) {
     ]),
   );
   return JSON.stringify({ checks, summary: rejected ? "E2E mock: rejected" : "E2E mock: accepted" });
+}
+
+/**
+ * REJECT_PNG with a tEXt chunk naming the rejected character, inserted before IEND (the last 12 bytes).
+ * @param {string} name
+ */
+function rejectPngFor(name) {
+  const png = Buffer.from(REJECT_PNG, "base64");
+  const type = Buffer.from("tEXt", "latin1");
+  const data = Buffer.from(`${REJECTED_KEYWORD}\0${name}`, "latin1");
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(data.length);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(Buffer.concat([type, data])));
+  const iendAt = png.length - 12;
+  return Buffer.concat([png.subarray(0, iendAt), length, type, data, crc, png.subarray(iendAt)]).toString("base64");
+}
+
+/**
+ * The character named in the candidate's REJECTED_KEYWORD tEXt chunk, or `null`.
+ * @param {Buffer} png
+ */
+function rejectedCharacterIn(png) {
+  let offset = 8; // PNG signature
+  while (offset + 8 <= png.length) {
+    const length = png.readUInt32BE(offset);
+    const type = png.toString("latin1", offset + 4, offset + 8);
+    if (type === "tEXt") {
+      const [keyword, text] = png.toString("latin1", offset + 8, offset + 8 + length).split("\0");
+      if (keyword === REJECTED_KEYWORD) return text;
+    }
+    offset += 12 + length;
+  }
+  return null;
+}
+
+/**
+ * The character the multi-character judge instruction names; `null` for the single-character instruction.
+ * @param {{ messages?: { content?: { type?: string, text?: string }[] }[] }} body
+ */
+function judgedCharacter(body) {
+  const text = body.messages?.[0]?.content?.find((part) => part.type === "text")?.text ?? "";
+  return JUDGED_CHARACTER.exec(text)?.[1] ?? null;
 }
 
 /**
@@ -74,19 +126,25 @@ function respond(method, path, rawBody) {
   const body = /** @type {Record<string, unknown>} */ (parsed);
 
   if (path.endsWith("/images")) {
-    const rejected = typeof body.prompt === "string" && body.prompt.includes(REJECT_MARKER);
+    const prompt = typeof body.prompt === "string" ? body.prompt : "";
+    const rejectOne = REJECT_ONE_MARKER.exec(prompt)?.[1];
+    const image = rejectOne ? rejectPngFor(rejectOne) : prompt.includes(REJECT_MARKER) ? REJECT_PNG : ACCEPT_PNG;
     return [
       200,
       {
         id: `e2e-gen-${Date.now()}`,
-        data: [{ b64_json: rejected ? REJECT_PNG : ACCEPT_PNG, media_type: "image/png" }],
+        data: [{ b64_json: image, media_type: "image/png" }],
         usage: { cost: 0 },
       },
     ];
   }
 
   if (path.endsWith("/chat/completions")) {
-    const rejected = judgeCandidate(body).endsWith(REJECT_PNG);
+    const candidate = Buffer.from(judgeCandidate(body).replace(/^data:[^,]*,/, ""), "base64");
+    const rejectedCharacter = rejectedCharacterIn(candidate);
+    const rejected = rejectedCharacter
+      ? rejectedCharacter === judgedCharacter(body)
+      : candidate.equals(Buffer.from(REJECT_PNG, "base64"));
     return [
       200,
       {

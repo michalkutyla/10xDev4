@@ -1,10 +1,10 @@
 import React, { useState } from "react";
-import { ChevronDown, CircleAlert, ImageOff, Sparkles, User } from "lucide-react";
+import { CircleAlert, ImageOff, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ServerError } from "@/components/auth/ServerError";
 import { inputClass } from "@/components/ui/input";
 import { useElapsedSeconds } from "@/components/hooks/useElapsedSeconds";
-import { MAX_ATTEMPTS_PER_SCENE, MAX_SCENE_PROMPT_LENGTH } from "@/lib/scenes-constants";
+import { MAX_ATTEMPTS_PER_SCENE, MAX_SCENE_CHARACTERS, MAX_SCENE_PROMPT_LENGTH } from "@/lib/scenes-constants";
 import { cn } from "@/lib/utils";
 import type { CharacterOption, GeneratedSceneResult } from "@/types";
 
@@ -22,7 +22,7 @@ interface Props {
 }
 
 interface FieldErrors {
-  characterId?: string;
+  characterIds?: string;
   scenePrompt?: string;
 }
 
@@ -40,7 +40,10 @@ function FieldError({ message }: { message: string }) {
 }
 
 export default function SceneGenerator({ characters }: Props) {
-  const [characterId, setCharacterId] = useState(characters[0]?.id ?? "");
+  // The first character is checked by default, so the single-character flow needs no extra click.
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
+    () => new Set(characters[0] ? [characters[0].id] : []),
+  );
   const [scenePrompt, setScenePrompt] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
   const [pending, setPending] = useState(false);
@@ -49,13 +52,28 @@ export default function SceneGenerator({ characters }: Props) {
   const elapsed = useElapsedSeconds(pending);
 
   const promptLength = scenePrompt.trim().length;
+  // In list order, the order the server would sort them in anyway (by name).
+  const characterIds = characters.filter((character) => selectedIds.has(character.id)).map((c) => c.id);
+  const atLimit = characterIds.length >= MAX_SCENE_CHARACTERS;
 
-  // Mirrors `generateSceneSchema` (a selected character; scene trimmed, non-empty, max length).
+  function toggleCharacter(id: string, checked: boolean) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+    if (errors.characterIds) setErrors((prev) => ({ ...prev, characterIds: undefined }));
+  }
+
+  // Mirrors `generateSceneSchema` (1 to MAX_SCENE_CHARACTERS characters; scene trimmed, non-empty, max length).
   function validate() {
     const next: FieldErrors = {};
 
-    if (!characterId) {
-      next.characterId = "Select at least one character";
+    if (characterIds.length === 0) {
+      next.characterIds = "Select at least one character";
+    } else if (characterIds.length > MAX_SCENE_CHARACTERS) {
+      next.characterIds = `Select at most ${MAX_SCENE_CHARACTERS} characters`;
     }
 
     if (promptLength === 0) {
@@ -81,7 +99,7 @@ export default function SceneGenerator({ characters }: Props) {
       const response = await fetch("/api/scenes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ characterIds: [characterId], scenePrompt }),
+        body: JSON.stringify({ characterIds, scenePrompt }),
       });
 
       let body: unknown = null;
@@ -106,38 +124,54 @@ export default function SceneGenerator({ characters }: Props) {
   return (
     <div className="space-y-6">
       <form className="space-y-4" onSubmit={handleSubmit} noValidate>
-        <div>
-          <label htmlFor="characterId" className="text-foreground mb-1 block text-sm font-medium">
-            Character
-          </label>
-          <div className="relative">
-            <span className="text-muted-foreground absolute inset-y-0 left-3 flex items-center">
-              <User className="size-4" />
-            </span>
-            <select
-              id="characterId"
-              name="characterId"
-              value={characterId}
-              disabled={pending}
-              onChange={(e) => {
-                setCharacterId(e.target.value);
-                if (errors.characterId) setErrors((prev) => ({ ...prev, characterId: undefined }));
-              }}
-              // Same look as `FormField` (which only renders an <input>).
-              className={cn(inputClass(Boolean(errors.characterId)), "appearance-none pr-10 pl-10")}
-            >
-              {characters.map((character) => (
-                <option key={character.id} value={character.id} className="bg-card text-foreground">
+        <fieldset aria-describedby="characters-hint" disabled={pending} className="min-w-0">
+          <legend className="text-foreground mb-1 text-sm font-medium">Characters</legend>
+          <div
+            className={cn(
+              "flex flex-wrap gap-2 rounded-lg border-2 border-dashed p-2",
+              errors.characterIds ? "border-destructive" : "border-input",
+            )}
+          >
+            {characters.map((character) => {
+              const checked = selectedIds.has(character.id);
+              const disabled = !checked && atLimit;
+              return (
+                <label
+                  key={character.id}
+                  className={cn(
+                    "sketch-border bg-card text-foreground font-hand flex cursor-pointer items-center gap-2 px-3 py-1 text-lg transition-colors",
+                    "has-[:focus-visible]:ring-ring/60 has-[:focus-visible]:ring-[3px]",
+                    checked && "bg-accent text-accent-foreground",
+                    (disabled || pending) && "cursor-not-allowed opacity-60",
+                  )}
+                >
+                  <input
+                    type="checkbox"
+                    name="characterIds"
+                    value={character.id}
+                    checked={checked}
+                    disabled={disabled}
+                    onChange={(e) => {
+                      toggleCharacter(character.id, e.target.checked);
+                    }}
+                    className="accent-primary size-4"
+                  />
                   {character.name}
-                </option>
-              ))}
-            </select>
-            <span className="text-muted-foreground pointer-events-none absolute inset-y-0 right-3 flex items-center">
-              <ChevronDown className="size-4" />
-            </span>
+                </label>
+              );
+            })}
           </div>
-          {errors.characterId ? <FieldError message={errors.characterId} /> : null}
-        </div>
+          {errors.characterIds ? (
+            <FieldError message={errors.characterIds} />
+          ) : (
+            <p
+              id="characters-hint"
+              className={cn("mt-1 text-xs", atLimit ? "text-foreground font-medium" : "text-muted-foreground")}
+            >
+              Up to {MAX_SCENE_CHARACTERS} characters
+            </p>
+          )}
+        </fieldset>
 
         <div>
           <label htmlFor="scenePrompt" className="text-foreground mb-1 block text-sm font-medium">
@@ -197,6 +231,12 @@ export default function SceneGenerator({ characters }: Props) {
                 Generating and checking your scene…{" "}
                 <span className="inline-block min-w-[3ch] font-semibold tabular-nums">{elapsed}</span>s
               </p>
+              {characterIds.length > 1 ? (
+                <p className="text-muted-foreground">
+                  A scene with {characterIds.length} characters can take up to about 2 minutes. Please keep this tab
+                  open.
+                </p>
+              ) : null}
               {elapsed >= SLOW_THRESHOLD_SECONDS ? (
                 <p className="text-muted-foreground">
                   Still working — if the first image didn&apos;t match your character, we&apos;re trying again (up to{" "}

@@ -4,6 +4,9 @@
 /** Maximum scene prompt length (mirrors `scenes_prompt_check`). */
 export const MAX_SCENE_PROMPT_LENGTH = 1000;
 
+/** Maximum characters in one scene (S-06; the generator takes 1 to this many references). */
+export const MAX_SCENE_CHARACTERS = 5;
+
 /** Maximum generate+judge attempts for one scene request (counted in `scene_attempts`). */
 export const MAX_ATTEMPTS_PER_SCENE = 3;
 

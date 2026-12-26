@@ -52,10 +52,10 @@ test.describe("S-04 gallery: a saved scene shows up in the gallery", () => {
 
     // Generate a scene the judge accepts: its image is on /scenes, so the scene was saved.
     await page.goto("/scenes");
-    // The option value is the character id; the selected option's accessible name is the character name.
+    // The account's only character is checked by default.
     await expect(
-      page.getByRole("combobox", { name: "Character" }).getByRole("option", { name: characterName, selected: true }),
-    ).toBeAttached();
+      page.getByRole("group", { name: "Characters" }).getByRole("checkbox", { name: characterName }),
+    ).toBeChecked();
     await waitForHydration(page);
     await generateScene(page, prompt);
     await expect(page.getByRole("img", { name: imageName })).toBeVisible();

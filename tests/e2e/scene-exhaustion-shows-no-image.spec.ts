@@ -57,10 +57,10 @@ test.describe("risk #2: judge exhaustion never shows an image", () => {
 
     // Generate a scene the judge accepts: its image is on screen.
     await page.goto("/scenes");
-    // The option value is the character id; the selected option's accessible name is the character name.
+    // The account's only character is checked by default.
     await expect(
-      page.getByRole("combobox", { name: "Character" }).getByRole("option", { name: characterName, selected: true }),
-    ).toBeAttached();
+      page.getByRole("group", { name: "Characters" }).getByRole("checkbox", { name: characterName }),
+    ).toBeChecked();
     await waitForHydration(page);
     await generateScene(page, acceptedPrompt);
     const previousImage = page.getByRole("img", { name: `${characterName}: ${acceptedPrompt}` });

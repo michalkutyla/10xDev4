@@ -1,5 +1,6 @@
 // Scene generator: 1-5 named reference images + one scene description -> one image of the same character(s).
 
+import { MAX_SCENE_CHARACTERS } from "../../scenes-constants";
 import type { GeneratedImage } from "../../../types";
 import { AiProviderError, fromBase64, isRecord, openRouterRequest, toDataUrl, type ImageInput } from "./openrouter";
 
@@ -10,8 +11,8 @@ export const DEFAULT_GENERATOR_MODEL: GeneratorModel = "openai/gpt-image-2.5-fla
 
 const GENERATE_TIMEOUT_MS = 120_000;
 
-/** Upper bound on references per scene (F-03 spike; S-06 decides the product limit). */
-export const MAX_SCENE_CHARACTERS = 5;
+// Upper bound on references per scene; lives in the client-safe constants module so the picker can use it.
+export { MAX_SCENE_CHARACTERS };
 
 // PRD: one default style for the MVP — black-and-white diary-comic line art.
 // Single-character prompt: must stay byte-identical (pinned by the production loop and its tests).
