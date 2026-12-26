@@ -2,21 +2,32 @@
 
 import { describe, expect, it } from "vitest";
 
-import { escapeLikePattern, extensionForMediaType } from "../src/lib/services/scenes";
+import { extensionForMediaType, generateSceneSchema, MAX_SCENE_CHARACTERS } from "../src/lib/services/scenes";
 
-describe("escapeLikePattern", () => {
-  it("escapes %, _ and backslash", () => {
-    expect(escapeLikePattern("100%")).toBe("100\\%");
-    expect(escapeLikePattern("B_rt")).toBe("B\\_rt");
-    expect(escapeLikePattern("a\\b")).toBe("a\\\\b");
-    expect(escapeLikePattern("%_\\")).toBe("\\%\\_\\\\");
+describe("generateSceneSchema", () => {
+  const id = () => crypto.randomUUID();
+  const parse = (characterIds: unknown) => generateSceneSchema.safeParse({ characterIds, scenePrompt: "at the beach" });
+
+  it(`accepts 1 to ${MAX_SCENE_CHARACTERS} distinct uuids`, () => {
+    expect(parse([id()]).success).toBe(true);
+    expect(parse(Array.from({ length: MAX_SCENE_CHARACTERS }, id)).success).toBe(true);
   });
 
-  it("leaves other characters untouched, including non-ASCII", () => {
-    expect(escapeLikePattern("Bartek")).toBe("Bartek");
-    expect(escapeLikePattern("Zażółć gęślą jaźń")).toBe("Zażółć gęślą jaźń");
-    expect(escapeLikePattern("Mr. O'Neil (2) 🐱")).toBe("Mr. O'Neil (2) 🐱");
-    expect(escapeLikePattern("")).toBe("");
+  it("rejects no ids, too many ids, duplicates and non-uuids on characterIds", () => {
+    const duplicate = id();
+    for (const characterIds of [
+      [],
+      Array.from({ length: MAX_SCENE_CHARACTERS + 1 }, id),
+      [duplicate, duplicate],
+      [duplicate, duplicate.toUpperCase()],
+      ["not-a-uuid"],
+      undefined,
+      "not-an-array",
+    ]) {
+      const result = parse(characterIds);
+      expect(result.success).toBe(false);
+      expect(result.error?.issues[0]?.path[0]).toBe("characterIds");
+    }
   });
 });
 

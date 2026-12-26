@@ -466,12 +466,12 @@ Replace the single select with an accessible checkbox group in the S-09 style, e
 
 #### Automated
 
-- [x] 2.1 Migration applies on a fresh local database: `npx supabase db reset`
-- [x] 2.2 Full test suite passes, including isolation: `npm test`
-- [x] 2.3 Lint passes: `npm run lint`
-- [x] 2.4 Type check passes: `npx astro sync && npx astro check`
-- [x] 2.5 Production build succeeds: `npm run build`
-- [x] 2.6 Existing E2E specs still pass: `npx playwright test`
+- [x] 2.1 Migration applies on a fresh local database: `npx supabase db reset` — 8da268e
+- [x] 2.2 Full test suite passes, including isolation: `npm test` — 8da268e
+- [x] 2.3 Lint passes: `npm run lint` — 8da268e
+- [x] 2.4 Type check passes: `npx astro sync && npx astro check` — 8da268e
+- [x] 2.5 Production build succeeds: `npm run build` — 8da268e
+- [x] 2.6 Existing E2E specs still pass: `npx playwright test` — 8da268e
 
 #### Manual
 
@@ -481,15 +481,15 @@ Replace the single select with an accessible checkbox group in the S-09 style, e
 
 #### Automated
 
-- [ ] 3.1 Full test suite passes: `npm test`
-- [ ] 3.2 Lint passes: `npm run lint`
-- [ ] 3.3 Type check passes: `npx astro sync && npx astro check`
-- [ ] 3.4 Production build succeeds: `npm run build`
+- [x] 3.1 Full test suite passes: `npm test`
+- [x] 3.2 Lint passes: `npm run lint`
+- [x] 3.3 Type check passes: `npx astro sync && npx astro check`
+- [x] 3.4 Production build succeeds: `npm run build`
 
 #### Manual
 
-- [ ] 3.5 Real local 2-character `POST /api/scenes` returns 200 with both names (or 422 with `failedCharacters` logged), and `character_results` holds both characters
-- [ ] 3.6 Aborting the request mid-generation starts no further round (or the non-propagation is recorded and decided with the human)
+- [x] 3.5 Real local 2-character `POST /api/scenes` returns 200 with both names (or 422 with `failedCharacters` logged), and `character_results` holds both characters
+- [x] 3.6 Aborting the request mid-generation starts no further round (or the non-propagation is recorded and decided with the human)
 
 ### Phase 4: Character picker and browser tests
 

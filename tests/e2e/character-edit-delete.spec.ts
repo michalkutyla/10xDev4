@@ -113,7 +113,10 @@ test.describe("S-05 edit and delete a character", () => {
 
     // Generate a scene the judge accepts: its image is on /scenes, so the scene was saved.
     await page.goto("/scenes");
-    await expect(page.getByRole("combobox", { name: "Character" })).toHaveValue(characterName);
+    // The option value is the character id; the selected option's accessible name is the character name.
+    await expect(
+      page.getByRole("combobox", { name: "Character" }).getByRole("option", { name: characterName, selected: true }),
+    ).toBeAttached();
     await waitForHydration(page);
     await generateScene(page, prompt);
     await expect(page.getByRole("img", { name: imageName })).toBeVisible();

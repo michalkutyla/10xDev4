@@ -135,6 +135,8 @@ export interface JudgeSceneInput {
   apiKey: string;
   /** See `OpenRouterRequestOptions.baseUrl`. */
   baseUrl?: string;
+  /** See `OpenRouterRequestOptions.signal`; never part of the request body. */
+  signal?: AbortSignal;
 }
 
 function parseJudgeContent(json: Record<string, unknown>): z.infer<typeof judgeResponseSchema> {
@@ -172,6 +174,7 @@ export async function judgeScene({
   model = JUDGE_MODEL,
   apiKey,
   baseUrl,
+  signal,
 }: JudgeSceneInput): Promise<JudgeResult> {
   const instruction = multiCharacter ? multiCharacterInstruction(multiCharacter) : INSTRUCTION;
   const startedAt = Date.now();
@@ -196,7 +199,7 @@ export async function judgeScene({
       },
       temperature: 0,
     },
-    { apiKey, timeoutMs: JUDGE_TIMEOUT_MS, baseUrl },
+    { apiKey, timeoutMs: JUDGE_TIMEOUT_MS, baseUrl, signal },
   );
   const durationMs = Date.now() - startedAt;
 
@@ -243,4 +246,33 @@ export function computeVerdict(checks: FeatureCheck[], options: VerdictOptions =
     reasons.push("none of the critical features (hair, face, outfit, accessories) is visible");
   }
   return { accepted: !criticalMismatch && minorMismatches < 2 && !noCriticalVisible, reasons };
+}
+
+/** One character's verdict within a scene, as recorded in `scene_attempts.character_results`. */
+export interface CharacterVerdict {
+  name: string;
+  accepted: boolean;
+  reasons: string[];
+}
+
+export interface SceneVerdict {
+  /** `true` only when there is at least one verdict and every character is accepted. */
+  accepted: boolean;
+  /** Names of the rejected characters, in input order. */
+  failedCharacters: string[];
+  /** Mismatch reasons of the rejected characters; prefixed with the name when the scene has several characters. */
+  reasons: string[];
+}
+
+/** The scene rule (S-06): a scene is accepted only if every character's verdict is accepted. */
+export function combineSceneVerdict(perCharacter: readonly CharacterVerdict[]): SceneVerdict {
+  const rejected = perCharacter.filter((verdict) => !verdict.accepted);
+  const named = perCharacter.length > 1;
+  return {
+    accepted: perCharacter.length > 0 && rejected.length === 0,
+    failedCharacters: rejected.map((verdict) => verdict.name),
+    reasons: rejected.flatMap((verdict) =>
+      named ? verdict.reasons.map((reason) => `${verdict.name}: ${reason}`) : verdict.reasons,
+    ),
+  };
 }

@@ -1,10 +1,11 @@
-// Judge-verified generation loop (S-03): up to MAX_ATTEMPTS_PER_SCENE rounds of generate -> judge, stopping at the
-// first accepted image. Every round is counted in `scene_attempts` before the paid call is made.
+// Judge-verified generation loop (S-03, S-06): up to MAX_ATTEMPTS_PER_SCENE rounds of generate -> judge every
+// character, stopping at the first image in which every character is accepted. Every round is counted in
+// `scene_attempts` before the paid call is made.
 // Pure orchestration with injected dependencies (generator, judge, attempt store, clock), so every branch is
 // unit-testable without Supabase or network. Free of `astro:env` and of `@/` aliases, like the other services.
 
 import { DAILY_ATTEMPT_LIMIT, DAILY_ATTEMPT_WINDOW_HOURS, MAX_ATTEMPTS_PER_SCENE } from "../scenes-constants";
-import { computeVerdict, JUDGE_MODEL } from "./ai/judge";
+import { combineSceneVerdict, computeVerdict, JUDGE_MODEL, type CharacterVerdict } from "./ai/judge";
 import { AiProviderError, type AiErrorKind, type ImageInput } from "./ai/openrouter";
 import type { GeneratedImage, JudgeResult } from "../../types";
 
@@ -32,6 +33,8 @@ export interface AttemptFinish {
   costUsd: number | null;
   reasons?: string[];
   errorKind?: string;
+  /** Per-character judge results (`scene_attempts.character_results`); on a failed round only the judges that finished. */
+  characterResults?: CharacterVerdict[];
 }
 
 /** Persistence of attempt rows. Implementations throw on failure. */
@@ -44,9 +47,17 @@ export interface AttemptStore {
   finish(attemptId: string, outcome: AttemptFinish): Promise<void>;
 }
 
+/** One character of the scene: its name and its reference image. */
+export interface SceneCharacter {
+  name: string;
+  reference: ImageInput;
+}
+
 export interface VerifiedGenerationDeps {
-  generate(reference: ImageInput, scenePrompt: string): Promise<GeneratedImage>;
-  judge(reference: ImageInput, candidate: ImageInput): Promise<JudgeResult>;
+  /** One image with every character, references in `characters` order. */
+  generate(characters: SceneCharacter[], scenePrompt: string): Promise<GeneratedImage>;
+  /** Judges one character in the candidate; `otherCharacterCount` is 0 for a single-character scene. */
+  judge(character: SceneCharacter, candidate: ImageInput, otherCharacterCount: number): Promise<JudgeResult>;
   attempts: AttemptStore;
   now(): Date;
 }
@@ -54,17 +65,27 @@ export interface VerifiedGenerationDeps {
 export interface VerifiedGenerationInput {
   /** Groups the attempts of one request; becomes `scenes.id` when an image is accepted. */
   requestId: string;
-  reference: ImageInput;
+  /** 1 to `MAX_SCENE_CHARACTERS` characters, in scene order. */
+  characters: SceneCharacter[];
   scenePrompt: string;
   /** Model id recorded on each attempt row (`generator_model`). */
   generatorModel: string;
+  /** Aborted when the client goes away: no new round starts, and an interrupted round ends as `failed`/`aborted`. */
+  signal?: AbortSignal;
 }
 
 export type VerifiedGenerationFailureKind = "no_matching_result" | "daily_limit" | "db_failed" | "unsupported_image";
 
 export type VerifiedGenerationResult =
   | { ok: true; image: GeneratedImage; attempts: number; totalCostUsd: number | null }
-  | { ok: false; kind: VerifiedGenerationFailureKind; attempts: number; totalCostUsd: number | null };
+  | {
+      ok: false;
+      kind: VerifiedGenerationFailureKind;
+      attempts: number;
+      totalCostUsd: number | null;
+      /** Names rejected in the last rejected round; `[]` when no round was rejected. */
+      failedCharacters: string[];
+    };
 
 /** Sum of the non-null costs, or `null` when every cost is null. */
 function sumKnownCosts(costs: (number | null)[]): number | null {
@@ -73,19 +94,36 @@ function sumKnownCosts(costs: (number | null)[]): number | null {
 }
 
 /**
- * Runs up to `MAX_ATTEMPTS_PER_SCENE` generate+judge rounds and returns the first accepted image.
- * Per round: daily-cap check -> `pending` row -> generate -> media-type check -> judge -> `computeVerdict`.
- * `content_filtered`, `auth` and `rate_limit` errors abort the request (rethrown); other provider errors use up
- * the attempt and the loop continues. When no round is accepted: `no_matching_result` if any round was rejected,
- * else the last failure (rethrown provider error, or `unsupported_image`).
+ * The error a round with failed judge calls ends with: an abort first, then a fatal provider error, else the
+ * first failure.
+ */
+function roundFailure(failures: unknown[]): unknown {
+  const providerErrors = failures.filter((failure): failure is AiProviderError => failure instanceof AiProviderError);
+  return (
+    providerErrors.find((error) => error.kind === "aborted") ??
+    providerErrors.find((error) => FATAL_PROVIDER_ERRORS.includes(error.kind)) ??
+    failures.find((failure) => !(failure instanceof AiProviderError)) ??
+    failures[0]
+  );
+}
+
+/**
+ * Runs up to `MAX_ATTEMPTS_PER_SCENE` generate+judge rounds and returns the first image every character is accepted in.
+ * Per round: abort check -> daily-cap check -> `pending` row -> generate (all references) -> media-type check ->
+ * judge every character in parallel -> `computeVerdict` per character -> `combineSceneVerdict`.
+ * `content_filtered`, `auth` and `rate_limit` errors abort the request (rethrown); so does an abort of `signal`
+ * (rethrown as `aborted`, the interrupted round finished as `failed`). Other provider errors, from generate or any
+ * judge, use up the attempt and the loop continues. When no round is accepted: `no_matching_result` if any round
+ * was rejected, else the last failure (rethrown provider error, or `unsupported_image`).
  */
 export async function runVerifiedGeneration(
   deps: VerifiedGenerationDeps,
   input: VerifiedGenerationInput,
 ): Promise<VerifiedGenerationResult> {
+  const characterCount = input.characters.length;
   const costs: (number | null)[] = [];
   let attempts = 0;
-  let anyRejected = false;
+  let lastRejectedCharacters: string[] | null = null;
   let lastFailure: AiProviderError | "unsupported_image" | null = null;
 
   const result = (kind: VerifiedGenerationFailureKind): VerifiedGenerationResult => ({
@@ -93,6 +131,7 @@ export async function runVerifiedGeneration(
     kind,
     attempts,
     totalCostUsd: sumKnownCosts(costs),
+    failedCharacters: lastRejectedCharacters ?? [],
   });
 
   // A rethrown provider error carries the attempts used and their cost, so the route can log them.
@@ -101,6 +140,8 @@ export async function runVerifiedGeneration(
     error.totalCostUsd = sumKnownCosts(costs);
     return error;
   };
+
+  const abortedError = () => new AiProviderError("aborted", "Scene request was aborted by the client");
 
   // A failed finish update is logged and does not change the outcome: the row stays `pending` but still counts.
   const finish = async (attemptId: string, outcome: AttemptFinish) => {
@@ -118,6 +159,11 @@ export async function runVerifiedGeneration(
   };
 
   for (let attemptNumber = 1; attemptNumber <= MAX_ATTEMPTS_PER_SCENE; attemptNumber++) {
+    // 0. A closed tab starts no new round (and no new row).
+    if (input.signal?.aborted) {
+      throw withLoopStats(abortedError());
+    }
+
     // 1. Daily cap, then 2. the counted row; no paid call happens without both.
     let attemptId: string;
     try {
@@ -141,46 +187,79 @@ export async function runVerifiedGeneration(
     }
     attempts = attemptNumber;
 
-    let generateCost: number | null = null;
+    // This round's known costs: generate, then every judge that returned.
+    const roundCosts: (number | null)[] = [];
     let judgeStarted = false;
+    let characterResults: CharacterVerdict[] | undefined;
     try {
-      // 3. Generate.
-      const image = await deps.generate(input.reference, input.scenePrompt);
-      generateCost = image.costUsd;
+      // 3. Generate once with every reference.
+      const image = await deps.generate(input.characters, input.scenePrompt);
+      roundCosts.push(image.costUsd);
 
       // 4. Only types the bucket accepts; anything else uses up the attempt.
       if (extensionForMediaType(image.mediaType) === null) {
-        costs.push(generateCost);
+        const costUsd = sumKnownCosts(roundCosts);
+        costs.push(costUsd);
         lastFailure = "unsupported_image";
-        await finish(attemptId, { status: "failed", costUsd: generateCost, errorKind: "unsupported_image" });
+        await finish(attemptId, { status: "failed", costUsd, errorKind: "unsupported_image" });
         continue;
       }
 
-      // 5. Judge, 6. server-side verdict.
+      // 5. Judge every character in parallel, 6. server-side verdict per character, then for the scene.
       judgeStarted = true;
-      const judged = await deps.judge(input.reference, { bytes: image.bytes, mediaType: image.mediaType });
-      const verdict = computeVerdict(judged.checks);
-      const costUsd = sumKnownCosts([generateCost, judged.costUsd]);
+      const candidate = { bytes: image.bytes, mediaType: image.mediaType };
+      const settled = await Promise.allSettled(
+        input.characters.map((character) => deps.judge(character, candidate, characterCount - 1)),
+      );
+      const results: CharacterVerdict[] = [];
+      const failures: unknown[] = [];
+      let judgeModel: string | undefined;
+      input.characters.forEach((character, index) => {
+        const outcome = settled[index];
+        if (outcome.status === "rejected") {
+          failures.push(outcome.reason);
+          return;
+        }
+        const judged = outcome.value;
+        roundCosts.push(judged.costUsd);
+        judgeModel ??= judged.model;
+        const verdict = computeVerdict(judged.checks, { multiCharacter: characterCount > 1 });
+        results.push({ name: character.name, accepted: verdict.accepted, reasons: verdict.reasons });
+      });
+      characterResults = results;
+      if (failures.length > 0) {
+        throw roundFailure(failures);
+      }
+
+      const scene = combineSceneVerdict(results);
+      const costUsd = sumKnownCosts(roundCosts);
       costs.push(costUsd);
       await finish(attemptId, {
-        status: verdict.accepted ? "accepted" : "rejected",
-        judgeModel: judged.model,
+        status: scene.accepted ? "accepted" : "rejected",
+        judgeModel,
         costUsd,
-        reasons: verdict.reasons,
+        reasons: scene.reasons,
+        characterResults: results,
       });
-      if (verdict.accepted) {
+      if (scene.accepted) {
         return { ok: true, image, attempts, totalCostUsd: sumKnownCosts(costs) };
       }
-      anyRejected = true;
+      lastRejectedCharacters = scene.failedCharacters;
     } catch (error) {
-      costs.push(generateCost);
-      const errorKind = error instanceof AiProviderError ? error.kind : "internal";
+      const costUsd = sumKnownCosts(roundCosts);
+      costs.push(costUsd);
+      const aborted = input.signal?.aborted === true || (error instanceof AiProviderError && error.kind === "aborted");
+      const errorKind = aborted ? "aborted" : error instanceof AiProviderError ? error.kind : "internal";
       await finish(attemptId, {
         status: "failed",
         judgeModel: judgeStarted ? JUDGE_MODEL : undefined,
-        costUsd: generateCost,
+        costUsd,
         errorKind,
+        characterResults,
       });
+      if (aborted) {
+        throw withLoopStats(error instanceof AiProviderError && error.kind === "aborted" ? error : abortedError());
+      }
       if (!(error instanceof AiProviderError)) {
         throw error;
       }
@@ -191,7 +270,7 @@ export async function runVerifiedGeneration(
     }
   }
 
-  if (anyRejected) {
+  if (lastRejectedCharacters !== null) {
     return result("no_matching_result");
   }
   if (lastFailure instanceof AiProviderError) {

@@ -6,7 +6,7 @@ import { inputClass } from "@/components/ui/input";
 import { useElapsedSeconds } from "@/components/hooks/useElapsedSeconds";
 import { MAX_ATTEMPTS_PER_SCENE, MAX_SCENE_PROMPT_LENGTH } from "@/lib/scenes-constants";
 import { cn } from "@/lib/utils";
-import type { GeneratedSceneResult } from "@/types";
+import type { CharacterOption, GeneratedSceneResult } from "@/types";
 
 /**
  * From this many seconds on, the progress region explains that a retry may be running.
@@ -18,11 +18,11 @@ const NETWORK_ERROR_MESSAGE = "Could not reach the server. Check your connection
 const UNEXPECTED_ERROR_MESSAGE = "Something went wrong. Please try again.";
 
 interface Props {
-  characterNames: string[];
+  characters: CharacterOption[];
 }
 
 interface FieldErrors {
-  characterName?: string;
+  characterId?: string;
   scenePrompt?: string;
 }
 
@@ -39,8 +39,8 @@ function FieldError({ message }: { message: string }) {
   );
 }
 
-export default function SceneGenerator({ characterNames }: Props) {
-  const [characterName, setCharacterName] = useState(characterNames[0] ?? "");
+export default function SceneGenerator({ characters }: Props) {
+  const [characterId, setCharacterId] = useState(characters[0]?.id ?? "");
   const [scenePrompt, setScenePrompt] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
   const [pending, setPending] = useState(false);
@@ -50,12 +50,12 @@ export default function SceneGenerator({ characterNames }: Props) {
 
   const promptLength = scenePrompt.trim().length;
 
-  // Mirrors `generateSceneSchema` (trim, non-empty, max length).
+  // Mirrors `generateSceneSchema` (a selected character; scene trimmed, non-empty, max length).
   function validate() {
     const next: FieldErrors = {};
 
-    if (!characterName.trim()) {
-      next.characterName = "Character name is required";
+    if (!characterId) {
+      next.characterId = "Select at least one character";
     }
 
     if (promptLength === 0) {
@@ -81,7 +81,7 @@ export default function SceneGenerator({ characterNames }: Props) {
       const response = await fetch("/api/scenes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ characterName, scenePrompt }),
+        body: JSON.stringify({ characterIds: [characterId], scenePrompt }),
       });
 
       let body: unknown = null;
@@ -107,7 +107,7 @@ export default function SceneGenerator({ characterNames }: Props) {
     <div className="space-y-6">
       <form className="space-y-4" onSubmit={handleSubmit} noValidate>
         <div>
-          <label htmlFor="characterName" className="text-foreground mb-1 block text-sm font-medium">
+          <label htmlFor="characterId" className="text-foreground mb-1 block text-sm font-medium">
             Character
           </label>
           <div className="relative">
@@ -115,20 +115,20 @@ export default function SceneGenerator({ characterNames }: Props) {
               <User className="size-4" />
             </span>
             <select
-              id="characterName"
-              name="characterName"
-              value={characterName}
+              id="characterId"
+              name="characterId"
+              value={characterId}
               disabled={pending}
               onChange={(e) => {
-                setCharacterName(e.target.value);
-                if (errors.characterName) setErrors((prev) => ({ ...prev, characterName: undefined }));
+                setCharacterId(e.target.value);
+                if (errors.characterId) setErrors((prev) => ({ ...prev, characterId: undefined }));
               }}
               // Same look as `FormField` (which only renders an <input>).
-              className={cn(inputClass(Boolean(errors.characterName)), "appearance-none pr-10 pl-10")}
+              className={cn(inputClass(Boolean(errors.characterId)), "appearance-none pr-10 pl-10")}
             >
-              {characterNames.map((name) => (
-                <option key={name} value={name} className="bg-card text-foreground">
-                  {name}
+              {characters.map((character) => (
+                <option key={character.id} value={character.id} className="bg-card text-foreground">
+                  {character.name}
                 </option>
               ))}
             </select>
@@ -136,7 +136,7 @@ export default function SceneGenerator({ characterNames }: Props) {
               <ChevronDown className="size-4" />
             </span>
           </div>
-          {errors.characterName ? <FieldError message={errors.characterName} /> : null}
+          {errors.characterId ? <FieldError message={errors.characterId} /> : null}
         </div>
 
         <div>

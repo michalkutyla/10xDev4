@@ -129,8 +129,12 @@ export type JudgeOutcome = "accept" | "reject";
 export interface OpenRouterScript {
   /** Fixed outcome, or one per call (`call` is 1-based). Default: `"image"`. */
   generate?: GenerateOutcome | ((call: number) => GenerateOutcome);
-  /** Fixed verdict, or one per call (`call` is 1-based). Default: `"accept"`. */
-  judge?: JudgeOutcome | ((call: number) => JudgeOutcome);
+  /**
+   * Fixed verdict, or one per call (`call` is 1-based, counted over all characters). `characterName` is the
+   * character the multi-character judge instruction names, or `null` for the single-character instruction.
+   * Default: `"accept"`.
+   */
+  judge?: JudgeOutcome | ((call: number, characterName: string | null) => JudgeOutcome);
   /** Delay before each generate response, to keep concurrent requests overlapping. */
   generateDelayMs?: number;
 }
@@ -138,6 +142,17 @@ export interface OpenRouterScript {
 export interface OpenRouterCalls {
   generateCalls: number;
   judgeCalls: number;
+}
+
+// Matches `multiCharacterInstruction` in src/lib/services/ai/judge.ts.
+const JUDGED_CHARACTER = /Image 1 \(REFERENCE\) shows one character, (.+?)\. Image 2 \(CANDIDATE\)/;
+
+/** The character a judge request's instruction names; `null` for the single-character instruction. */
+function judgedCharacter(init: RequestInit | undefined): string | null {
+  if (typeof init?.body !== "string") return null;
+  const body = JSON.parse(init.body) as { messages?: { content?: { type?: string; text?: string }[] }[] };
+  const text = body.messages?.[0]?.content?.find((part) => part.type === "text")?.text ?? "";
+  return JUDGED_CHARACTER.exec(text)?.[1] ?? null;
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -208,7 +223,8 @@ export function stubOpenRouter(script: OpenRouterScript = {}): OpenRouterCalls {
     if (method === "POST" && url === `${OPENROUTER_BASE_URL}/chat/completions`) {
       calls.judgeCalls++;
       const call = calls.judgeCalls;
-      const outcome = typeof script.judge === "function" ? script.judge(call) : (script.judge ?? "accept");
+      const outcome =
+        typeof script.judge === "function" ? script.judge(call, judgedCharacter(init)) : (script.judge ?? "accept");
       return jsonResponse({
         id: `gen-judge-${call}`,
         choices: [
@@ -237,13 +253,19 @@ export interface RouteResult {
  * Calls the real exported `POST` of `/api/scenes`. The middleware does not run, so `locals.user` is set here from
  * the account (the route reads only its nullness and `id`); `null` means an anonymous request.
  */
-export async function callScenesRoute(account: Account | null, body: unknown): Promise<RouteResult> {
+export async function callScenesRoute(
+  account: Account | null,
+  body: unknown,
+  /** Becomes `request.signal`, as a client disconnect would abort it. */
+  signal?: AbortSignal,
+): Promise<RouteResult> {
   const headers = new Headers({ "Content-Type": "application/json" });
   if (account) headers.set("Cookie", account.cookieHeader);
   const request = new Request("http://localhost/api/scenes", {
     method: "POST",
     headers,
     body: JSON.stringify(body),
+    signal,
   });
   const context = {
     request,
@@ -270,13 +292,21 @@ export async function listSceneFiles(account: Account): Promise<string[]> {
   return data.map((file) => file.name);
 }
 
+export interface AttemptReadBack {
+  status: string;
+  created_at: string;
+  error_kind: string | null;
+  character_results: { name: string; accepted: boolean; reasons: string[] }[] | null;
+}
+
 /** The account's `scene_attempts` rows, oldest first. */
-export async function listAttempts(account: Account): Promise<{ status: string; created_at: string }[]> {
+export async function listAttempts(account: Account): Promise<AttemptReadBack[]> {
   const { data, error } = await account.client
     .from("scene_attempts")
-    .select("status, created_at")
+    .select("status, created_at, error_kind, character_results")
     .order("created_at", { ascending: true })
-    .overrideTypes<{ status: string; created_at: string }[], { merge: false }>();
+    .order("attempt_number", { ascending: true })
+    .overrideTypes<AttemptReadBack[], { merge: false }>();
   if (error) throw error;
   return data;
 }

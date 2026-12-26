@@ -51,6 +51,8 @@ export interface GenerateSceneInput {
   apiKey: string;
   /** See `OpenRouterRequestOptions.baseUrl`. */
   baseUrl?: string;
+  /** See `OpenRouterRequestOptions.signal`; never part of the request body. */
+  signal?: AbortSignal;
 }
 
 /** Model-specific options for OpenRouter's `POST /images`. */
@@ -64,6 +66,7 @@ export async function generateScene({
   model = DEFAULT_GENERATOR_MODEL,
   apiKey,
   baseUrl,
+  signal,
 }: GenerateSceneInput): Promise<GeneratedImage> {
   if (references.length < 1 || references.length > MAX_SCENE_CHARACTERS) {
     throw new AiProviderError(
@@ -83,7 +86,7 @@ export async function generateScene({
       aspect_ratio: "1:1",
       ...modelOptions(model),
     },
-    { apiKey, timeoutMs: GENERATE_TIMEOUT_MS, baseUrl },
+    { apiKey, timeoutMs: GENERATE_TIMEOUT_MS, baseUrl, signal },
   );
   const durationMs = Date.now() - startedAt;
 

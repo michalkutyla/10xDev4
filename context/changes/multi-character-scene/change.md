@@ -48,3 +48,14 @@ The human skipped the UI check of pre-migration scenes. The backfill was verifie
 Result: 2 links at position 0, the column dropped, the character delete refused with 23503 on `scene_characters_character_id_owner_id_fkey`, and the user delete cascading cleanly. Row 2.7 stays unchecked.
 
 `npx supabase db reset` (gate 2.1) wipes local auth users: the E2E user had to be re-created.
+
+### Phase 3 manual checks (2026-12-26, run by the agent at the human's request)
+
+- **3.5.** A real 2-character `POST /api/scenes` (Max and Tim, local dev) returned 200 with `characterNames: ["Max","Tim"]` after 79 s and 3 rounds:
+  - round 1 rejected (Max, proportions);
+  - round 2 rejected (Tim, outfit);
+  - round 3 accepted.
+
+  Each round cost about $0.042. `character_results` held both characters in every round, and `scene_characters` had Max at position 0 and Tim at position 1.
+- **3.6.** The client aborted 8 s into round 1. No further round started (checked 150 s later). In local `workerd` the whole invocation is cancelled on disconnect, so the round-1 row stays `pending`: the in-code `aborted` finish never runs. Before S-06 a closed tab also left a `pending` row, so this is not new.
+- Follow-up idea, not in scope: a sweep that marks stale `pending` rows as `failed`.

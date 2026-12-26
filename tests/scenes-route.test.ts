@@ -6,6 +6,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DAILY_ATTEMPT_LIMIT, DAILY_ATTEMPT_WINDOW_HOURS, MAX_ATTEMPTS_PER_SCENE } from "../src/lib/scenes-constants";
+import { MAX_SCENE_CHARACTERS } from "../src/lib/services/ai/imageGenerator";
 import {
   type Account,
   callScenesRoute,
@@ -22,14 +23,14 @@ const CHARACTER_NAME = "Bartek";
 const SCENE_PROMPT = "Bartek drinks coffee at the kitchen table";
 
 /** A fresh account that owns the test character. */
-async function accountWithCharacter(label: string): Promise<Account> {
+async function accountWithCharacter(label: string): Promise<{ account: Account; characterId: string }> {
   const account = await createAccount(label);
-  await createCharacter(account, CHARACTER_NAME);
-  return account;
+  const character = await createCharacter(account, CHARACTER_NAME);
+  return { account, characterId: character.id };
 }
 
-function generateSceneFor(account: Account) {
-  return callScenesRoute(account, { characterName: CHARACTER_NAME, scenePrompt: SCENE_PROMPT });
+function generateSceneFor(account: Account, characterId: string) {
+  return callScenesRoute(account, { characterIds: [characterId], scenePrompt: SCENE_PROMPT });
 }
 
 async function attemptStatuses(account: Account): Promise<string[]> {
@@ -43,11 +44,11 @@ afterEach(() => {
 describe("POST /api/scenes (route integration)", () => {
   it("accepted on round 1 (positive control)", async () => {
     const account = await createAccount("accepted");
-    await createCharacter(account, CHARACTER_NAME);
+    const character = await createCharacter(account, CHARACTER_NAME);
     const calls = stubOpenRouter({ generate: "image", judge: "accept" });
 
     const { status, body } = await callScenesRoute(account, {
-      characterName: CHARACTER_NAME,
+      characterIds: [character.id],
       scenePrompt: SCENE_PROMPT,
     });
 
@@ -66,13 +67,16 @@ describe("POST /api/scenes (route integration)", () => {
     expect(await listSceneFiles(account)).toEqual([`${String(scene.id)}.png`]);
     expect(calls).toEqual({ generateCalls: 1, judgeCalls: 1 });
     expect((await listAttempts(account)).map((attempt) => attempt.status)).toEqual(["accepted"]);
+    expect((await listAttempts(account))[0]?.character_results).toEqual([
+      { name: CHARACTER_NAME, accepted: true, reasons: [] },
+    ]);
   });
 
   it("rejects an anonymous request with 401 and makes no provider call", async () => {
     const calls = stubOpenRouter();
 
     const { status, body } = await callScenesRoute(null, {
-      characterName: CHARACTER_NAME,
+      characterIds: [crypto.randomUUID()],
       scenePrompt: SCENE_PROMPT,
     });
 
@@ -86,11 +90,11 @@ describe("POST /api/scenes (route integration)", () => {
   describe("daily attempt limit", () => {
     it("blocks at the limit before any paid call", async () => {
       // Regression: the cap bypassed, or checked after the generate call.
-      const account = await accountWithCharacter("daily-at-limit");
+      const { account, characterId } = await accountWithCharacter("daily-at-limit");
       await seedAttempts(account, DAILY_ATTEMPT_LIMIT);
       const calls = stubOpenRouter({ generate: "image", judge: "accept" });
 
-      const { status, body } = await generateSceneFor(account);
+      const { status, body } = await generateSceneFor(account, characterId);
 
       expect(status).toBe(429);
       expect(body.error).toMatchObject({ kind: "daily_limit" });
@@ -100,11 +104,11 @@ describe("POST /api/scenes (route integration)", () => {
 
     it("stops mid-request when the limit is reached (boundary: limit - 2)", async () => {
       // Regression: an off-by-one in `>=` or in the window maths. Rounds 1-2 run, the round-3 check fires.
-      const account = await accountWithCharacter("daily-boundary");
+      const { account, characterId } = await accountWithCharacter("daily-boundary");
       await seedAttempts(account, DAILY_ATTEMPT_LIMIT - 2);
       const calls = stubOpenRouter({ generate: "image", judge: "reject" });
 
-      const { status, body } = await generateSceneFor(account);
+      const { status, body } = await generateSceneFor(account, characterId);
 
       expect(status).toBe(429);
       expect(body.error).toMatchObject({ kind: "daily_limit" });
@@ -116,10 +120,10 @@ describe("POST /api/scenes (route integration)", () => {
       // Regression: the count losing RLS scoping (e.g. a service-role client) or filtering on the wrong owner.
       const other = await createAccount("daily-other");
       await seedAttempts(other, DAILY_ATTEMPT_LIMIT);
-      const account = await accountWithCharacter("daily-own");
+      const { account, characterId } = await accountWithCharacter("daily-own");
       const calls = stubOpenRouter({ generate: "image", judge: "accept" });
 
-      const { status, body } = await generateSceneFor(account);
+      const { status, body } = await generateSceneFor(account, characterId);
 
       expect(status).toBe(200);
       expect((body.scene as { id?: string }).id).toEqual(expect.any(String));
@@ -128,12 +132,12 @@ describe("POST /api/scenes (route integration)", () => {
 
     it("does not count attempts older than the daily window", async () => {
       // Regression: the window ignored, or the wrong column or direction in `.gte`.
-      const account = await accountWithCharacter("daily-old");
+      const { account, characterId } = await accountWithCharacter("daily-old");
       const outsideWindow = new Date(Date.now() - (DAILY_ATTEMPT_WINDOW_HOURS + 1) * 60 * 60 * 1000);
       await seedAttempts(account, DAILY_ATTEMPT_LIMIT, outsideWindow);
       const calls = stubOpenRouter({ generate: "image", judge: "accept" });
 
-      const { status, body } = await generateSceneFor(account);
+      const { status, body } = await generateSceneFor(account, characterId);
 
       expect(status).toBe(200);
       expect((body.scene as { id?: string }).id).toEqual(expect.any(String));
@@ -146,10 +150,10 @@ describe("POST /api/scenes (route integration)", () => {
   // (`POST /images`), not per fetch.
   describe("per-request attempt cap", () => {
     it("stops after the cap when every candidate is rejected", async () => {
-      const account = await accountWithCharacter("cap-rejects");
+      const { account, characterId } = await accountWithCharacter("cap-rejects");
       const calls = stubOpenRouter({ generate: "image", judge: "reject" });
 
-      const { status, body } = await generateSceneFor(account);
+      const { status, body } = await generateSceneFor(account, characterId);
 
       expect(status).toBe(422);
       expect(body.error).toMatchObject({ kind: "no_matching_result" });
@@ -158,10 +162,10 @@ describe("POST /api/scenes (route integration)", () => {
 
     it("stops after the cap when every generate call fails upstream (HTTP 500)", async () => {
       // Edge: a provider error uses up an attempt without reaching the judge.
-      const account = await accountWithCharacter("cap-upstream");
+      const { account, characterId } = await accountWithCharacter("cap-upstream");
       const calls = stubOpenRouter({ generate: { status: 500 } });
 
-      const { status, body } = await generateSceneFor(account);
+      const { status, body } = await generateSceneFor(account, characterId);
 
       expect(status).toBe(502);
       expect(body.error).toMatchObject({ kind: "generation_failed" });
@@ -171,10 +175,10 @@ describe("POST /api/scenes (route integration)", () => {
 
     it("aborts after one generate call on a provider rate limit (HTTP 429)", async () => {
       // Edge: the provider's 429 is fatal and must surface as `rate_limit`, not as the daily limit.
-      const account = await accountWithCharacter("cap-rate-limit");
+      const { account, characterId } = await accountWithCharacter("cap-rate-limit");
       const calls = stubOpenRouter({ generate: { status: 429 } });
 
-      const { status, body } = await generateSceneFor(account);
+      const { status, body } = await generateSceneFor(account, characterId);
 
       expect(status).toBe(429);
       expect(body.error).toMatchObject({ kind: "rate_limit" });
@@ -188,13 +192,16 @@ describe("POST /api/scenes (route integration)", () => {
   // saves the last candidate. The positive control proves these read-backs do see a saved row and file.
   describe("exhaustion (all candidates rejected)", () => {
     it("returns no scene and saves no row or file", async () => {
-      const account = await accountWithCharacter("exhausted");
+      const { account, characterId } = await accountWithCharacter("exhausted");
       stubOpenRouter({ generate: "image", judge: "reject" });
 
-      const { status, body } = await generateSceneFor(account);
+      const { status, body } = await generateSceneFor(account, characterId);
 
       expect(status).toBe(422);
-      expect(body.error).toMatchObject({ kind: "no_matching_result" });
+      expect(body.error).toMatchObject({
+        kind: "no_matching_result",
+        message: `We couldn't get an image that keeps your character's look after ${MAX_ATTEMPTS_PER_SCENE} tries. Try describing the scene differently.`,
+      });
       expect(body).not.toHaveProperty("scene");
       expect(await countScenes(account)).toBe(0);
       expect(await listSceneFiles(account)).toEqual([]);
@@ -215,12 +222,14 @@ describe("POST /api/scenes (route integration)", () => {
       // re-check removed (only checked on round 1).
       const requests = 5;
       const seeded = DAILY_ATTEMPT_LIMIT - 1;
-      const account = await accountWithCharacter("concurrent");
+      const { account, characterId } = await accountWithCharacter("concurrent");
       await seedAttempts(account, seeded);
       // The generate delay keeps the requests in flight together, so their counts and inserts overlap.
       const calls = stubOpenRouter({ generate: "image", judge: "reject", generateDelayMs: 50 });
 
-      const responses = await Promise.all(Array.from({ length: requests }, () => generateSceneFor(account)));
+      const responses = await Promise.all(
+        Array.from({ length: requests }, () => generateSceneFor(account, characterId)),
+      );
 
       const rows = (await listAttempts(account)).length;
       expect(rows).toBeGreaterThanOrEqual(DAILY_ATTEMPT_LIMIT);
@@ -234,6 +243,191 @@ describe("POST /api/scenes (route integration)", () => {
         expect(body.error).toMatchObject({ kind: "daily_limit" });
       }
       expect(await countScenes(account)).toBe(0);
+    });
+  });
+
+  // S-06: several characters per scene, one generate call and one judge call per character in every round.
+  describe("several characters", () => {
+    it("saves a scene with both characters when both are accepted, linked in name order", async () => {
+      const account = await createAccount("multi-accepted");
+      // Created out of name order (and in mixed case) to prove the scene order is by name, case-insensitive.
+      const zosia = await createCharacter(account, "zosia");
+      const adam = await createCharacter(account, "Adam");
+      const judged: (string | null)[] = [];
+      const calls = stubOpenRouter({
+        generate: "image",
+        judge: (_call, characterName) => {
+          judged.push(characterName);
+          return "accept";
+        },
+      });
+
+      const { status, body } = await callScenesRoute(account, {
+        characterIds: [zosia.id, adam.id],
+        scenePrompt: SCENE_PROMPT,
+      });
+
+      expect(status).toBe(200);
+      const scene = body.scene as { id?: string; characterNames?: string[] };
+      expect(scene.characterNames).toEqual(["Adam", "zosia"]);
+      expect(calls).toEqual({ generateCalls: 1, judgeCalls: 2 });
+      // The multi-character judge names each character.
+      expect([...judged].sort()).toEqual(["Adam", "zosia"]);
+      const { data: links, error: linksError } = await account.client
+        .from("scene_characters")
+        .select("character_id, position")
+        .eq("scene_id", String(scene.id))
+        .order("position", { ascending: true });
+      expect(linksError).toBeNull();
+      expect(links).toEqual([
+        { character_id: adam.id, position: 0 },
+        { character_id: zosia.id, position: 1 },
+      ]);
+      const attempts = await listAttempts(account);
+      expect(attempts.map((attempt) => attempt.status)).toEqual(["accepted"]);
+      expect(attempts[0]?.character_results).toEqual([
+        { name: "Adam", accepted: true, reasons: [] },
+        { name: "zosia", accepted: true, reasons: [] },
+      ]);
+    });
+
+    it("returns no_matching_result after the cap when one character is rejected every round", async () => {
+      const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const account = await createAccount("multi-one-rejected");
+      const ala = await createCharacter(account, "Ala");
+      const bob = await createCharacter(account, "Bob");
+      const calls = stubOpenRouter({
+        generate: "image",
+        judge: (_call, characterName) => (characterName === "Bob" ? "reject" : "accept"),
+      });
+
+      const { status, body } = await callScenesRoute(account, {
+        characterIds: [ala.id, bob.id],
+        scenePrompt: SCENE_PROMPT,
+      });
+
+      expect(status).toBe(422);
+      expect(body.error).toMatchObject({
+        kind: "no_matching_result",
+        message: `We couldn't get an image that keeps your characters' look after ${MAX_ATTEMPTS_PER_SCENE} tries. Try describing the scene differently.`,
+      });
+      expect(calls).toEqual({ generateCalls: MAX_ATTEMPTS_PER_SCENE, judgeCalls: 2 * MAX_ATTEMPTS_PER_SCENE });
+      expect(await countScenes(account)).toBe(0);
+      expect(await listSceneFiles(account)).toEqual([]);
+      const attempts = await listAttempts(account);
+      expect(attempts.map((attempt) => attempt.status)).toEqual(Array(MAX_ATTEMPTS_PER_SCENE).fill("rejected"));
+      for (const attempt of attempts) {
+        expect(attempt.character_results).toEqual([
+          { name: "Ala", accepted: true, reasons: [] },
+          { name: "Bob", accepted: false, reasons: ["outfit: different outfit"] },
+        ]);
+      }
+      expect(consoleError).toHaveBeenCalledWith(
+        "[api/scenes] Scene generation failed",
+        expect.objectContaining({ kind: "no_matching_result", failedCharacters: ["Bob"] }),
+      );
+    });
+  });
+
+  // S-06: `characterIds` validation and lookup; nothing is paid for before every id resolves.
+  describe("character ids", () => {
+    it("returns 404 character_not_found for an unknown id, with no provider call", async () => {
+      const { account, characterId } = await accountWithCharacter("ids-unknown");
+      const calls = stubOpenRouter();
+
+      const { status, body } = await callScenesRoute(account, {
+        characterIds: [characterId, crypto.randomUUID()],
+        scenePrompt: SCENE_PROMPT,
+      });
+
+      expect(status).toBe(404);
+      expect(body.error).toMatchObject({ kind: "character_not_found" });
+      expect(calls).toEqual({ generateCalls: 0, judgeCalls: 0 });
+      expect(await listAttempts(account)).toEqual([]);
+    });
+
+    it("returns 404 character_not_found for another account's character id", async () => {
+      // Regression: the lookup losing RLS scoping, letting B generate (and link) with A's character.
+      const { characterId: othersCharacterId } = await accountWithCharacter("ids-owner");
+      const { account, characterId } = await accountWithCharacter("ids-intruder");
+      const calls = stubOpenRouter();
+
+      const { status, body } = await callScenesRoute(account, {
+        characterIds: [characterId, othersCharacterId],
+        scenePrompt: SCENE_PROMPT,
+      });
+
+      expect(status).toBe(404);
+      expect(body.error).toMatchObject({ kind: "character_not_found" });
+      expect(calls).toEqual({ generateCalls: 0, judgeCalls: 0 });
+      expect(await countScenes(account)).toBe(0);
+    });
+
+    it.each([
+      ["no ids", () => []],
+      ["more than the limit", () => Array.from({ length: MAX_SCENE_CHARACTERS + 1 }, () => crypto.randomUUID())],
+      [
+        "a duplicate id",
+        () => {
+          const id = crypto.randomUUID();
+          return [id, id];
+        },
+      ],
+      ["a non-uuid id", () => ["not-a-uuid"]],
+    ])("returns 400 invalid_request for %s, with no provider call", async (_label, ids) => {
+      const account = await createAccount("ids-invalid");
+      const calls = stubOpenRouter();
+
+      const { status, body } = await callScenesRoute(account, { characterIds: ids(), scenePrompt: SCENE_PROMPT });
+
+      expect(status).toBe(400);
+      expect(body.error).toMatchObject({ kind: "invalid_request" });
+      expect((body.error as { fields?: Record<string, unknown> }).fields?.characterIds).toEqual(expect.any(Array));
+      expect(calls).toEqual({ generateCalls: 0, judgeCalls: 0 });
+    });
+
+    it("returns 400 for the old characterName body", async () => {
+      const account = await createAccount("ids-legacy");
+      await createCharacter(account, CHARACTER_NAME);
+      const calls = stubOpenRouter();
+
+      const { status, body } = await callScenesRoute(account, {
+        characterName: CHARACTER_NAME,
+        scenePrompt: SCENE_PROMPT,
+      });
+
+      expect(status).toBe(400);
+      expect(body.error).toMatchObject({ kind: "invalid_request" });
+      expect(calls).toEqual({ generateCalls: 0, judgeCalls: 0 });
+    });
+  });
+
+  // S-06: a closed tab (aborted `request.signal`) starts no further round.
+  describe("aborted request", () => {
+    it("makes no further generate call once the request signal is aborted before round 2", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const { account, characterId } = await accountWithCharacter("aborted");
+      const controller = new AbortController();
+      const calls = stubOpenRouter({
+        generate: "image",
+        judge: () => {
+          // The client goes away while round 1 is being judged.
+          controller.abort();
+          return "reject";
+        },
+      });
+
+      const { status, body } = await callScenesRoute(
+        account,
+        { characterIds: [characterId], scenePrompt: SCENE_PROMPT },
+        controller.signal,
+      );
+
+      expect(status).toBe(499);
+      expect(body.error).toMatchObject({ kind: "aborted" });
+      expect(calls).toEqual({ generateCalls: 1, judgeCalls: 1 });
+      expect(await countScenes(account)).toBe(0);
+      expect((await listAttempts(account)).map((attempt) => attempt.status)).toEqual(["rejected"]);
     });
   });
 });

@@ -1,18 +1,17 @@
-// Scenes (S-02): character lookup by name -> scene generation -> image upload + row insert -> signed URL.
+// Scenes (S-02, S-06): character lookup by ids -> scene generation -> image upload + row and link inserts -> signed URL.
 // Always called with the request's Supabase client so RLS applies; never sets `owner_id`, never uses a service-role key.
 // Free of `astro:env` (the API key is passed in) and of `@/` aliases, so vitest can import the pure helpers.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
-import { MAX_NAME_LENGTH } from "../characters-constants";
 import { GALLERY_SCENE_LIMIT, MAX_SCENE_PROMPT_LENGTH } from "../scenes-constants";
-import { DEFAULT_GENERATOR_MODEL, generateScene } from "./ai/imageGenerator";
+import { DEFAULT_GENERATOR_MODEL, generateScene, MAX_SCENE_CHARACTERS } from "./ai/imageGenerator";
 import { judgeScene } from "./ai/judge";
-import { extensionForMediaType, runVerifiedGeneration, type AttemptStore } from "./sceneAttempts";
+import { extensionForMediaType, runVerifiedGeneration, type AttemptStore, type SceneCharacter } from "./sceneAttempts";
 import type { GeneratedSceneResult, SceneGalleryItem, SceneGalleryPage } from "../../types";
 
-export { MAX_SCENE_PROMPT_LENGTH, extensionForMediaType };
+export { MAX_SCENE_CHARACTERS, MAX_SCENE_PROMPT_LENGTH, extensionForMediaType };
 
 const IMAGES_BUCKET = "images";
 const SIGNED_URL_TTL_SECONDS = 3600;
@@ -25,11 +24,15 @@ const MEDIA_TYPE_BY_EXTENSION: Record<string, string> = {
 };
 
 export const generateSceneSchema = z.object({
-  characterName: z
-    .string({ message: "Character name is required" })
-    .trim()
-    .min(1, { message: "Character name is required" })
-    .max(MAX_NAME_LENGTH, { message: `Character name must be at most ${MAX_NAME_LENGTH} characters` }),
+  characterIds: z
+    .array(z.uuid({ message: "Each selected character must be a valid id" }), {
+      message: "Select at least one character",
+    })
+    .min(1, { message: "Select at least one character" })
+    .max(MAX_SCENE_CHARACTERS, { message: `Select at most ${MAX_SCENE_CHARACTERS} characters` })
+    .refine((ids) => new Set(ids.map((id) => id.toLowerCase())).size === ids.length, {
+      message: "Each character can be selected only once",
+    }),
   scenePrompt: z
     .string({ message: "Scene description is required" })
     .trim()
@@ -60,6 +63,8 @@ export type GenerateSceneOutcome =
       attempts?: number;
       /** Sum of the known attempt costs in USD; absent when the loop never ran. */
       totalCostUsd?: number | null;
+      /** Characters rejected in the last rejected round; absent when the loop never ran. */
+      failedCharacters?: string[];
     };
 
 interface CharacterLookupRow {
@@ -87,12 +92,9 @@ interface SceneGalleryRow {
 const SCENE_GALLERY_COLUMNS =
   "id, prompt, image_path, created_at, scene_characters(position, characters!scene_characters_character_id_owner_id_fkey(name))";
 
-/**
- * Escapes the LIKE/ILIKE wildcards `%` and `_` and the escape character `\` (Postgres' default escape),
- * so the value matches only itself.
- */
-export function escapeLikePattern(value: string): string {
-  return value.replace(/[\\%_]/g, (char) => `\\${char}`);
+/** Alphabetical, case-insensitive: the scene's character order, the same as `listCharacterOptions`. */
+function compareNames(a: string, b: string): number {
+  return a.localeCompare(b, undefined, { sensitivity: "base" });
 }
 
 /** Media type of a downloaded reference: the blob's type when supported, else derived from the path's extension. */
@@ -128,7 +130,7 @@ function supabaseAttemptStore(supabase: SupabaseClient): AttemptStore {
       }
       return data.id;
     },
-    async finish(attemptId, { status, judgeModel, costUsd, reasons, errorKind }) {
+    async finish(attemptId, { status, judgeModel, costUsd, reasons, errorKind, characterResults }) {
       const { error } = await supabase
         .from("scene_attempts")
         .update({
@@ -137,6 +139,7 @@ function supabaseAttemptStore(supabase: SupabaseClient): AttemptStore {
           cost_usd: costUsd,
           reasons: reasons ?? null,
           error_kind: errorKind ?? null,
+          character_results: characterResults ?? null,
           finished_at: new Date().toISOString(),
         })
         .eq("id", attemptId);
@@ -148,11 +151,12 @@ function supabaseAttemptStore(supabase: SupabaseClient): AttemptStore {
 }
 
 /**
- * Turns `(characterName, scenePrompt)` into a saved scene for the current user.
- * Order: look up the character, download its reference, run the judge-verified generation loop, upload the
- * accepted image, insert the scene row, then its `scene_characters` links. If the scene insert fails the uploaded
- * file is removed again; if the link insert fails the scene row is deleted and then the file is removed, so a scene
- * is never left without its characters or pointing at a missing file. Aborting provider failures propagate as `AiProviderError`; the caller maps them.
+ * Turns `(characterIds, scenePrompt)` into a saved scene for the current user.
+ * Order: look up every character (all must resolve), download their references, run the judge-verified generation
+ * loop, upload the accepted image, insert the scene row, then its `scene_characters` links in name order. If the
+ * scene insert fails the uploaded file is removed again; if the link insert fails the scene row is deleted and then
+ * the file is removed, so a scene is never left without its characters or pointing at a missing file.
+ * Aborting provider failures (including an abort of `signal`) propagate as `AiProviderError`; the caller maps them.
  */
 export async function generateSceneForCharacter(
   supabase: SupabaseClient,
@@ -161,54 +165,79 @@ export async function generateSceneForCharacter(
   apiKey: string,
   /** OpenRouter base URL override; unset outside the local E2E build. */
   baseUrl?: string,
+  /** The incoming request's signal: once aborted, no new round starts and in-flight AI calls are cancelled. */
+  signal?: AbortSignal,
 ): Promise<GenerateSceneOutcome> {
-  // 1. Case-insensitive name lookup (RLS limits it to the user's own characters; names are unique per owner
-  // case-insensitively). PostgREST also treats `*` as a wildcard and offers no escape for it, so the
-  // result is narrowed to an exact case-insensitive match.
-  const { data: candidates, error: lookupError } = await supabase
+  // 1. One lookup for every id; RLS limits it to the user's own characters, so another account's id stays unresolved.
+  const { data: found, error: lookupError } = await supabase
     .from("characters")
     .select("id, name, image_path")
-    .ilike("name", escapeLikePattern(input.characterName))
+    .in("id", input.characterIds)
     .overrideTypes<CharacterLookupRow[], { merge: false }>();
   if (lookupError) {
-    throw new Error(`Failed to look up character: ${lookupError.message}`);
+    throw new Error(`Failed to look up characters: ${lookupError.message}`);
   }
-  const wanted = input.characterName.toLowerCase();
-  const character = candidates.find((row) => row.name.toLowerCase() === wanted);
-  if (!character) {
-    return { ok: false, kind: "character_not_found", message: `No character named "${input.characterName}"` };
+  const foundIds = new Set(found.map((row) => row.id.toLowerCase()));
+  const missing = input.characterIds.filter((id) => !foundIds.has(id.toLowerCase()));
+  if (missing.length > 0) {
+    return { ok: false, kind: "character_not_found", message: `No character with id ${missing.join(", ")}` };
   }
+  const characters = [...found].sort((a, b) => compareNames(a.name, b.name));
 
-  // 2. Reference bytes from the private bucket.
-  const { data: blob, error: downloadError } = await supabase.storage
-    .from(IMAGES_BUCKET)
-    .download(character.image_path);
-  if (downloadError) {
-    return { ok: false, kind: "reference_missing", message: downloadError.message };
+  // 2. Reference bytes from the private bucket, in scene order.
+  const sceneCharacters: SceneCharacter[] = [];
+  for (const character of characters) {
+    const { data: blob, error: downloadError } = await supabase.storage
+      .from(IMAGES_BUCKET)
+      .download(character.image_path);
+    if (downloadError) {
+      return { ok: false, kind: "reference_missing", message: downloadError.message };
+    }
+    const referenceType = referenceMediaType(blob.type, character.image_path);
+    if (!referenceType) {
+      return { ok: false, kind: "reference_missing", message: "Reference image has an unsupported media type" };
+    }
+    sceneCharacters.push({
+      name: character.name,
+      reference: { bytes: new Uint8Array(await blob.arrayBuffer()), mediaType: referenceType },
+    });
   }
-  const referenceType = referenceMediaType(blob.type, character.image_path);
-  if (!referenceType) {
-    return { ok: false, kind: "reference_missing", message: "Reference image has an unsupported media type" };
-  }
-  const reference = { bytes: new Uint8Array(await blob.arrayBuffer()), mediaType: referenceType };
 
   // 3. Judge-verified generation; the scene id doubles as the attempts' `request_id` (AiProviderError propagates).
+  // A single-character judge call carries no `multiCharacter`, so its request stays the S-03 one.
   const sceneId = crypto.randomUUID();
   const generation = await runVerifiedGeneration(
     {
-      generate: (ref, scenePrompt) =>
+      generate: (references, scenePrompt) =>
         generateScene({
-          references: [{ name: character.name, image: ref }],
+          references: references.map((character) => ({ name: character.name, image: character.reference })),
           scenePrompt,
           model: DEFAULT_GENERATOR_MODEL,
           apiKey,
           baseUrl,
+          signal,
         }),
-      judge: (ref, candidate) => judgeScene({ reference: ref, candidate, apiKey, baseUrl }),
+      judge: (character, candidate, otherCharacterCount) =>
+        judgeScene({
+          reference: character.reference,
+          candidate,
+          ...(otherCharacterCount > 0
+            ? { multiCharacter: { characterName: character.name, otherCharacterCount } }
+            : {}),
+          apiKey,
+          baseUrl,
+          signal,
+        }),
       attempts: supabaseAttemptStore(supabase),
       now: () => new Date(),
     },
-    { requestId: sceneId, reference, scenePrompt: input.scenePrompt, generatorModel: DEFAULT_GENERATOR_MODEL },
+    {
+      requestId: sceneId,
+      characters: sceneCharacters,
+      scenePrompt: input.scenePrompt,
+      generatorModel: DEFAULT_GENERATOR_MODEL,
+      signal,
+    },
   );
   if (!generation.ok) {
     return {
@@ -217,6 +246,7 @@ export async function generateSceneForCharacter(
       message: `Verified generation ended with ${generation.kind}`,
       attempts: generation.attempts,
       totalCostUsd: generation.totalCostUsd,
+      failedCharacters: generation.failedCharacters,
     };
   }
   const { image, attempts, totalCostUsd } = generation;
@@ -269,11 +299,10 @@ export async function generateSceneForCharacter(
     return { ok: false, kind: "db_failed", message: insertError.message, attempts, totalCostUsd };
   }
 
-  // 7. Then the links, in position order; there is no transaction, so on failure delete the scene row, then the file.
-  const sceneCharacters = [character];
+  // 7. Then the links, in name order; there is no transaction, so on failure delete the scene row, then the file.
   const { error: linkError } = await supabase
     .from("scene_characters")
-    .insert(sceneCharacters.map((linked, position) => ({ scene_id: sceneId, character_id: linked.id, position })));
+    .insert(characters.map((linked, position) => ({ scene_id: sceneId, character_id: linked.id, position })));
   if (linkError) {
     await removeUnlinkedScene(supabase, sceneId, imagePath, linkError.message);
     return { ok: false, kind: "db_failed", message: linkError.message, attempts, totalCostUsd };
@@ -295,7 +324,7 @@ export async function generateSceneForCharacter(
     ok: true,
     scene: {
       id: row.id,
-      characterNames: sceneCharacters.map((linked) => linked.name),
+      characterNames: characters.map((linked) => linked.name),
       prompt: row.prompt,
       imageUrl,
       createdAt: row.created_at,

@@ -65,6 +65,12 @@ export interface CharacterListItem {
   imageUrl: string | null;
 }
 
+/** A character as a scene-generator option: its id (what `POST /api/scenes` takes) and its name (S-06). */
+export interface CharacterOption {
+  id: string;
+  name: string;
+}
+
 /** One character with the data its page (`/characters/[id]`) renders (S-05). */
 export interface CharacterDetail {
   id: string;

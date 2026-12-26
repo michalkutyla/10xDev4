@@ -8,9 +8,12 @@ export const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 
 const COST_LOOKUP_TIMEOUT_MS = 10_000;
 
-/** `invalid_request`: the caller passed input the service refuses before any provider call (e.g. reference count). */
+/**
+ * `invalid_request`: the caller passed input the service refuses before any provider call (e.g. reference count).
+ * `aborted`: the caller's `signal` aborted the request (e.g. the client closed the tab); not a provider failure.
+ */
 export type AiErrorKind =
-  "auth" | "rate_limit" | "content_filtered" | "timeout" | "bad_response" | "upstream" | "invalid_request";
+  "auth" | "rate_limit" | "content_filtered" | "timeout" | "bad_response" | "upstream" | "invalid_request" | "aborted";
 
 export class AiProviderError extends Error {
   readonly kind: AiErrorKind;
@@ -39,6 +42,8 @@ export interface OpenRouterRequestOptions {
   timeoutMs: number;
   /** Overrides `OPENROUTER_BASE_URL`; only the local E2E build sets it (pointing at a mock). */
   baseUrl?: string;
+  /** Caller's abort signal (e.g. the incoming request's), combined with the timeout; aborting rejects with `aborted`. */
+  signal?: AbortSignal;
 }
 
 export interface OpenRouterResponse {
@@ -83,20 +88,25 @@ function errorMessage(json: unknown, fallback: string): string {
 async function send(
   url: string,
   init: RequestInit,
-  { apiKey, timeoutMs }: Pick<OpenRouterRequestOptions, "apiKey" | "timeoutMs">,
+  { apiKey, timeoutMs, signal }: Pick<OpenRouterRequestOptions, "apiKey" | "timeoutMs" | "signal">,
 ): Promise<Record<string, unknown>> {
   const headers = new Headers(init.headers);
   headers.set("Authorization", `Bearer ${apiKey}`);
+  const timeout = AbortSignal.timeout(timeoutMs);
   let response: Response;
   let text: string;
   try {
     response = await fetch(url, {
       ...init,
       headers,
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
     });
     text = await response.text();
   } catch (error) {
+    // Checked first: the caller's abort is not a provider failure, whatever error the fetch rejected with.
+    if (signal?.aborted) {
+      throw new AiProviderError("aborted", "OpenRouter request was aborted by the caller");
+    }
     // `AbortSignal.timeout` rejects with a "TimeoutError" DOMException; a manual abort uses "AbortError".
     const name = typeof error === "object" && error !== null && "name" in error ? error.name : undefined;
     if (name === "TimeoutError" || name === "AbortError") {
@@ -171,6 +181,7 @@ export async function openRouterRequest(
       apiKey: options.apiKey,
       timeoutMs: COST_LOOKUP_TIMEOUT_MS,
       baseUrl: options.baseUrl,
+      signal: options.signal,
     });
   }
   return { json, costUsd };

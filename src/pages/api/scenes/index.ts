@@ -1,4 +1,4 @@
-// S-02: generate a scene for one of the user's characters (JSON in, JSON out; called by the /scenes island).
+// S-02, S-06: generate a scene with 1-5 of the user's characters (JSON in, JSON out; called by the /scenes island).
 
 import type { APIRoute } from "astro";
 import { OPENROUTER_API_KEY, OPENROUTER_BASE_URL } from "astro:env/server";
@@ -15,6 +15,12 @@ export const prerender = false;
 const GENERATION_FAILED_MESSAGE = "Could not generate the scene. Please try again.";
 const SAVE_FAILED_MESSAGE = "Could not save the scene. Please try again.";
 
+/** One character: word-for-word the S-03 text (the E2E exhaustion spec matches it); several: "your characters' look". */
+function noMatchingResultMessage(characterCount: number): string {
+  const look = characterCount > 1 ? "your characters' look" : "your character's look";
+  return `We couldn't get an image that keeps ${look} after ${MAX_ATTEMPTS_PER_SCENE} tries. Try describing the scene differently.`;
+}
+
 const PROVIDER_ERRORS: Record<AiErrorKind, { status: number; kind: string; message: string }> = {
   content_filtered: {
     status: 422,
@@ -30,15 +36,18 @@ const PROVIDER_ERRORS: Record<AiErrorKind, { status: number; kind: string; messa
   auth: { status: 502, kind: "generation_failed", message: GENERATION_FAILED_MESSAGE },
   upstream: { status: 502, kind: "generation_failed", message: GENERATION_FAILED_MESSAGE },
   bad_response: { status: 502, kind: "generation_failed", message: GENERATION_FAILED_MESSAGE },
-  // Not reachable here (one reference per scene); a programming error, so a generic failure.
+  // Reachable only if a reference count slips past `generateSceneSchema` (1-MAX_SCENE_CHARACTERS ids, all resolved);
+  // a programming error, so a generic failure.
   invalid_request: { status: 502, kind: "generation_failed", message: GENERATION_FAILED_MESSAGE },
+  // The client closed the connection (`request.signal`); nobody reads this response, 499 only labels the log.
+  aborted: { status: 499, kind: "aborted", message: "The scene request was cancelled." },
 };
 
 const SERVICE_ERRORS: Record<GenerateSceneErrorKind, { status: number; kind: string; message: string }> = {
   character_not_found: {
     status: 404,
     kind: "character_not_found",
-    message: "You don't have a character with this name.",
+    message: "You don't have one of the selected characters.",
   },
   unsupported_image: { status: 502, kind: "generation_failed", message: GENERATION_FAILED_MESSAGE },
   reference_missing: { status: 500, kind: "save_failed", message: SAVE_FAILED_MESSAGE },
@@ -47,7 +56,8 @@ const SERVICE_ERRORS: Record<GenerateSceneErrorKind, { status: number; kind: str
   no_matching_result: {
     status: 422,
     kind: "no_matching_result",
-    message: `We couldn't get an image that keeps your character's look after ${MAX_ATTEMPTS_PER_SCENE} tries. Try describing the scene differently.`,
+    // The one-character text; the route picks the wording by character count.
+    message: noMatchingResultMessage(1),
   },
   daily_limit: {
     status: 429,
@@ -80,6 +90,7 @@ export const POST: APIRoute = async (context) => {
     message: string;
     attempts?: number;
     totalCostUsd?: number | null;
+    failedCharacters?: string[];
   }) => {
     // eslint-disable-next-line no-console -- the plan logs errors via console.error (Workers observability)
     console.error("[api/scenes] Scene generation failed", {
@@ -117,6 +128,7 @@ export const POST: APIRoute = async (context) => {
       parsed.data,
       OPENROUTER_API_KEY,
       OPENROUTER_BASE_URL,
+      context.request.signal,
     );
     if (!result.ok) {
       const mapped = SERVICE_ERRORS[result.kind];
@@ -125,8 +137,13 @@ export const POST: APIRoute = async (context) => {
         message: result.message,
         attempts: result.attempts,
         totalCostUsd: result.totalCostUsd,
+        failedCharacters: result.failedCharacters,
       });
-      return errorResponse(mapped.status, mapped.kind, mapped.message);
+      const message =
+        result.kind === "no_matching_result"
+          ? noMatchingResultMessage(parsed.data.characterIds.length)
+          : mapped.message;
+      return errorResponse(mapped.status, mapped.kind, message);
     }
     const scene: GeneratedSceneResult = result.scene;
     return json({ scene }, 200);

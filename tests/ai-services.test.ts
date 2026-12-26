@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { generateScene, MAX_SCENE_CHARACTERS } from "../src/lib/services/ai/imageGenerator";
-import { computeVerdict, JUDGE_FEATURES, judgeScene } from "../src/lib/services/ai/judge";
+import { combineSceneVerdict, computeVerdict, JUDGE_FEATURES, judgeScene } from "../src/lib/services/ai/judge";
 import { AiProviderError, openRouterRequest } from "../src/lib/services/ai/openrouter";
 import type { FeatureCheck, JudgeFeature } from "../src/types";
 
@@ -444,11 +444,82 @@ describe("openRouterRequest error mapping", () => {
     });
   });
 
+  it("maps an abort of the caller's signal to aborted, not timeout", async () => {
+    const fetchMock = vi.fn<typeof fetch>(
+      (_input, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(init.signal?.reason as Error);
+          });
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const controller = new AbortController();
+
+    const pending = openRouterRequest("/images", {}, { apiKey: API_KEY, timeoutMs: 10_000, signal: controller.signal });
+    controller.abort();
+
+    await expect(pending).rejects.toMatchObject({ kind: "aborted" });
+  });
+
+  it("still maps the timeout to timeout when a caller signal is passed", async () => {
+    const fetchMock = vi.fn<typeof fetch>(
+      (_input, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(init.signal?.reason as Error);
+          });
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      openRouterRequest("/images", {}, { apiKey: API_KEY, timeoutMs: 10, signal: new AbortController().signal }),
+    ).rejects.toMatchObject({ kind: "timeout" });
+  });
+
   it("maps a non-JSON 200 body to bad_response", async () => {
     stubFetch(new Response("<html>oops</html>", { status: 200 }));
 
     await expect(openRouterRequest("/images", {}, { apiKey: API_KEY, timeoutMs: 1000 })).rejects.toMatchObject({
       kind: "bad_response",
     });
+  });
+});
+
+describe("combineSceneVerdict", () => {
+  it("accepts only when every character is accepted", () => {
+    expect(
+      combineSceneVerdict([
+        { name: "Ala", accepted: true, reasons: [] },
+        { name: "Bob", accepted: true, reasons: [] },
+      ]),
+    ).toEqual({ accepted: true, failedCharacters: [], reasons: [] });
+  });
+
+  it("rejects when any character is rejected, naming it and prefixing its reasons", () => {
+    expect(
+      combineSceneVerdict([
+        { name: "Ala", accepted: true, reasons: ["eyes: differ"] },
+        { name: "Bob", accepted: false, reasons: ["outfit: differs"] },
+        { name: "Cyd", accepted: false, reasons: ["hair: differs", "face: differs"] },
+      ]),
+    ).toEqual({
+      accepted: false,
+      failedCharacters: ["Bob", "Cyd"],
+      reasons: ["Bob: outfit: differs", "Cyd: hair: differs", "Cyd: face: differs"],
+    });
+  });
+
+  it("keeps a single character's reasons unprefixed", () => {
+    expect(combineSceneVerdict([{ name: "Ala", accepted: false, reasons: ["outfit: differs"] }])).toEqual({
+      accepted: false,
+      failedCharacters: ["Ala"],
+      reasons: ["outfit: differs"],
+    });
+  });
+
+  it("never accepts an empty scene", () => {
+    expect(combineSceneVerdict([]).accepted).toBe(false);
   });
 });

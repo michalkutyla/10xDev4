@@ -5,9 +5,10 @@ import { Alert } from "@/components/ui/alert";
 import { Card } from "@/components/ui/card";
 import { TextLink } from "@/components/ui/text-link";
 import { createClient } from "@/lib/supabase";
-import { listCharacterNames } from "@/lib/services/characters";
+import { listCharacterOptions } from "@/lib/services/characters";
+import type { CharacterOption } from "@/types";
 
-let characterNames: string[] = [];
+let characters: CharacterOption[] = [];
 let listError: string | null = null;
 
 const supabase = createClient(Astro.request.headers, Astro.cookies);
@@ -15,10 +16,10 @@ if (!supabase) {
   listError = "Supabase is not configured.";
 } else {
   try {
-    characterNames = await listCharacterNames(supabase);
+    characters = await listCharacterOptions(supabase);
   } catch (err) {
     // eslint-disable-next-line no-console -- the plan logs errors via console.error (Workers observability)
-    console.error("[scenes] Failed to load character names", {
+    console.error("[scenes] Failed to load characters", {
       message: err instanceof Error ? err.message : String(err),
     });
     listError = "Could not load your characters. Please refresh the page.";
@@ -36,13 +37,13 @@ if (!supabase) {
     </div>
     {listError ? (
       <Alert variant="error">{listError}</Alert>
-    ) : characterNames.length === 0 ? (
+    ) : characters.length === 0 ? (
       <p class="text-muted-foreground text-sm">
         You need a character before you can generate a scene.
         <TextLink href="/characters">Create your first character →</TextLink>
       </p>
     ) : (
-      <SceneGenerator characterNames={characterNames} client:load />
+      <SceneGenerator characters={characters} client:load />
     )}
   </Card>
 </PageShell>

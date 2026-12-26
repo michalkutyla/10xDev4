@@ -11,7 +11,7 @@ import {
   REFERENCE_MEDIA_TYPES,
   type ReferenceMediaType,
 } from "@/lib/characters-constants";
-import type { Character, CharacterDetail, CharacterListItem } from "@/types";
+import type { Character, CharacterDetail, CharacterListItem, CharacterOption } from "@/types";
 
 export { MAX_NAME_LENGTH, MAX_REFERENCE_BYTES, REFERENCE_MEDIA_TYPES };
 
@@ -151,16 +151,21 @@ export async function listCharacters(supabase: SupabaseClient): Promise<Characte
   }));
 }
 
-/** Lists the current user's character names, sorted alphabetically (case-insensitive). No URL signing. */
-export async function listCharacterNames(supabase: SupabaseClient): Promise<string[]> {
+/**
+ * Lists the current user's characters as `{ id, name }` options for the scene generator, sorted alphabetically by
+ * name (case-insensitive; the same order a scene's characters get). No URL signing.
+ */
+export async function listCharacterOptions(supabase: SupabaseClient): Promise<CharacterOption[]> {
   const { data: rows, error } = await supabase
     .from("characters")
-    .select("name")
-    .overrideTypes<{ name: string }[], { merge: false }>();
+    .select("id, name")
+    .overrideTypes<CharacterOption[], { merge: false }>();
   if (error) {
-    throw new Error(`Failed to list character names: ${error.message}`);
+    throw new Error(`Failed to list character options: ${error.message}`);
   }
-  return rows.map((row) => row.name).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+  return rows
+    .map(({ id, name }) => ({ id, name }))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
 }
 
 export type UpdateCharacterErrorKind = "not_found" | "duplicate_name" | "has_scenes" | "upload_failed" | "db_failed";
