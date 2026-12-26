@@ -1,7 +1,7 @@
 ---
 change_id: multi-character-scene
 title: Multi-character scene (S-06)
-status: implemented
+status: impl_reviewed
 created: 2026-12-25
 updated: 2026-12-26
 archived_at: null
