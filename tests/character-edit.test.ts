@@ -88,17 +88,23 @@ async function seedCharacter(account: Account, name: string): Promise<{ id: stri
   return { id, imagePath };
 }
 
-/** Inserts a scene row for the character as the owner (no file: only the row matters here). */
-async function seedScene(account: Account, characterId: string): Promise<void> {
+/**
+ * Inserts a scene row as the owner, then one `scene_characters` link per character in position order (no file:
+ * only the rows matter here).
+ */
+async function seedScene(account: Account, ...characterIds: string[]): Promise<void> {
   const id = crypto.randomUUID();
   const { error } = await account.client.from("scenes").insert({
     id,
-    character_id: characterId,
     prompt: `scene ${id}`,
     image_path: `${account.id}/scenes/${id}.png`,
     model: "test-model",
   });
   if (error) throw error;
+  const { error: linkError } = await account.client
+    .from("scene_characters")
+    .insert(characterIds.map((characterId, position) => ({ scene_id: id, character_id: characterId, position })));
+  if (linkError) throw linkError;
 }
 
 async function readRow(account: Account, id: string) {
@@ -241,6 +247,13 @@ describe("getCharacter", () => {
     await seedScene(account, id);
     await seedScene(account, id);
     expect((await getCharacter(account.client, id))?.sceneCount).toBe(2);
+  });
+
+  it("counts a scene shared with another character once for each of them", async () => {
+    const otherId = (await seedCharacter(account, "Ola")).id;
+    await seedScene(account, otherId, id);
+    expect((await getCharacter(account.client, id))?.sceneCount).toBe(3);
+    expect((await getCharacter(account.client, otherId))?.sceneCount).toBe(1);
   });
 });
 

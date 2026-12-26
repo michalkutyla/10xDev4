@@ -7,8 +7,8 @@
 // object "succeeds" with empty data - so those cases are asserted on returned rows and on a re-read as the owner.
 // Only an insert that violates a `with check` policy returns an error (Postgres code 42501).
 // A unique-index violation (e.g. a duplicate character name for the same owner) returns Postgres code 23505.
-// A foreign-key violation (e.g. a scene referencing another owner's character) returns 23503, and a check
-// constraint violation (e.g. an empty scene prompt) returns 23514.
+// A foreign-key violation (e.g. a scene link referencing another owner's character or scene) returns 23503, and a
+// check constraint violation (e.g. an empty scene prompt) returns 23514.
 
 import { createClient } from "@supabase/supabase-js";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -225,15 +225,14 @@ describe("cross-account isolation", () => {
   describe("table scenes", () => {
     const PROMPT = "Bartek rides a dragon over the city";
     const MODEL = "test-model";
-    let aCharacterId: string;
     let sceneId: string;
 
     // The table cases need no real file; `image_path` only has to look like `<uid>/scenes/<uuid>.png`.
-    function insertScene(account: Account, characterId: string, prompt: string) {
+    // Characters are linked through `scene_characters` (see that block).
+    function insertScene(account: Account, prompt: string) {
       return account.client
         .from("scenes")
         .insert({
-          character_id: characterId,
           prompt,
           image_path: `${account.id}/scenes/${crypto.randomUUID()}.png`,
           model: MODEL,
@@ -243,32 +242,19 @@ describe("cross-account isolation", () => {
     }
 
     async function readSceneAsA() {
-      const { data, error } = await a.client
-        .from("scenes")
-        .select("id, owner_id, character_id, prompt")
-        .eq("id", sceneId);
+      const { data, error } = await a.client.from("scenes").select("id, owner_id, prompt").eq("id", sceneId);
       expect(error).toBeNull();
       return data;
     }
 
     beforeAll(async () => {
-      const { data: character, error: characterError } = await a.client
-        .from("characters")
-        .insert({ name: "Scene Hero", image_path: `${a.id}/references/${crypto.randomUUID()}.png` })
-        .select("id")
-        .single<{ id: string }>();
-      if (characterError) throw characterError;
-      aCharacterId = character.id;
-
-      const { data: scene, error: sceneError } = await insertScene(a, aCharacterId, PROMPT);
+      const { data: scene, error: sceneError } = await insertScene(a, PROMPT);
       if (sceneError) throw sceneError;
       sceneId = scene.id;
     });
 
     it("owner A can read its row (positive control)", async () => {
-      expect(await readSceneAsA()).toEqual([
-        { id: sceneId, owner_id: a.id, character_id: aCharacterId, prompt: PROMPT },
-      ]);
+      expect(await readSceneAsA()).toEqual([{ id: sceneId, owner_id: a.id, prompt: PROMPT }]);
     });
 
     it("B cannot select A's row", async () => {
@@ -285,9 +271,7 @@ describe("cross-account isolation", () => {
         .select();
       expect(error).toBeNull();
       expect(data).toEqual([]);
-      expect(await readSceneAsA()).toEqual([
-        { id: sceneId, owner_id: a.id, character_id: aCharacterId, prompt: PROMPT },
-      ]);
+      expect(await readSceneAsA()).toEqual([{ id: sceneId, owner_id: a.id, prompt: PROMPT }]);
     });
 
     it("B cannot delete A's row", async () => {
@@ -300,7 +284,6 @@ describe("cross-account isolation", () => {
     it("B cannot insert a row owned by A", async () => {
       const { error } = await b.client.from("scenes").insert({
         owner_id: a.id,
-        character_id: aCharacterId,
         prompt: "forged by B",
         image_path: `${a.id}/scenes/${crypto.randomUUID()}.png`,
         model: MODEL,
@@ -315,21 +298,146 @@ describe("cross-account isolation", () => {
       expect(await readSceneAsA()).toHaveLength(1);
     });
 
-    it("B cannot insert a scene that references A's character", async () => {
-      // owner_id defaults to B, so the composite FK (character_id, owner_id) finds no character owned by B.
-      // FK checks bypass RLS - without the composite key this insert would succeed.
-      const { error } = await insertScene(b, aCharacterId, "B borrows A's character");
-      expect(error?.code).toBe("23503");
-    });
-
     it("A cannot insert an empty prompt", async () => {
-      const { error } = await insertScene(a, aCharacterId, "");
+      const { error } = await insertScene(a, "");
       expect(error?.code).toBe("23514");
     });
 
     it("A cannot insert a prompt longer than 1000 characters", async () => {
-      const { error } = await insertScene(a, aCharacterId, "x".repeat(1001));
+      const { error } = await insertScene(a, "x".repeat(1001));
       expect(error?.code).toBe("23514");
+    });
+  });
+
+  describe("table scene_characters", () => {
+    // Two composite FKs - (scene_id, owner_id) -> scenes and (character_id, owner_id) -> characters - stop
+    // cross-owner links. owner_id defaults to the inserting user, and FK checks bypass RLS, so without the
+    // composite keys B could link A's character or A's scene.
+    let aCharacterId: string;
+    let aSceneId: string;
+    let bCharacterId: string;
+    let bSceneId: string;
+
+    async function insertOwnedCharacter(account: Account, name: string) {
+      const { data, error } = await account.client
+        .from("characters")
+        .insert({ name, image_path: `${account.id}/references/${crypto.randomUUID()}.png` })
+        .select("id")
+        .single<{ id: string }>();
+      if (error) throw error;
+      return data.id;
+    }
+
+    async function insertOwnedScene(account: Account, prompt: string) {
+      const { data, error } = await account.client
+        .from("scenes")
+        .insert({ prompt, image_path: `${account.id}/scenes/${crypto.randomUUID()}.png`, model: "test-model" })
+        .select("id")
+        .single<{ id: string }>();
+      if (error) throw error;
+      return data.id;
+    }
+
+    function insertLink(account: Account, sceneId: string, characterId: string, position = 0) {
+      return account.client.from("scene_characters").insert({ scene_id: sceneId, character_id: characterId, position });
+    }
+
+    async function readLinkAsA() {
+      const { data, error } = await a.client
+        .from("scene_characters")
+        .select("scene_id, character_id, owner_id, position")
+        .eq("scene_id", aSceneId);
+      expect(error).toBeNull();
+      return data;
+    }
+
+    beforeAll(async () => {
+      aCharacterId = await insertOwnedCharacter(a, "Link Hero A");
+      aSceneId = await insertOwnedScene(a, "A's linked scene");
+      const { error } = await insertLink(a, aSceneId, aCharacterId);
+      if (error) throw error;
+
+      bCharacterId = await insertOwnedCharacter(b, "Link Hero B");
+      bSceneId = await insertOwnedScene(b, "B's linked scene");
+    });
+
+    it("owner A can read its row (positive control)", async () => {
+      expect(await readLinkAsA()).toEqual([
+        { scene_id: aSceneId, character_id: aCharacterId, owner_id: a.id, position: 0 },
+      ]);
+    });
+
+    it("B cannot select A's row", async () => {
+      const { data, error } = await b.client.from("scene_characters").select("scene_id").eq("scene_id", aSceneId);
+      expect(error).toBeNull();
+      expect(data).toEqual([]);
+    });
+
+    it("B cannot update A's row", async () => {
+      const { data, error } = await b.client
+        .from("scene_characters")
+        .update({ position: 4 })
+        .eq("scene_id", aSceneId)
+        .select();
+      expect(error).toBeNull();
+      expect(data).toEqual([]);
+      expect(await readLinkAsA()).toEqual([
+        { scene_id: aSceneId, character_id: aCharacterId, owner_id: a.id, position: 0 },
+      ]);
+    });
+
+    it("B cannot delete A's row", async () => {
+      const { data, error } = await b.client.from("scene_characters").delete().eq("scene_id", aSceneId).select();
+      expect(error).toBeNull();
+      expect(data).toEqual([]);
+      expect(await readLinkAsA()).toHaveLength(1);
+    });
+
+    it("B cannot insert a row owned by A", async () => {
+      const { error } = await b.client
+        .from("scene_characters")
+        .insert({ owner_id: a.id, scene_id: aSceneId, character_id: aCharacterId, position: 1 });
+      expect(error?.code).toBe("42501");
+    });
+
+    it("anonymous user cannot select A's row", async () => {
+      const { data, error } = await anon.from("scene_characters").select("scene_id").eq("scene_id", aSceneId);
+      expect(error).toBeNull();
+      expect(data).toEqual([]);
+      expect(await readLinkAsA()).toHaveLength(1);
+    });
+
+    it("B can link its own character to its own scene (positive control)", async () => {
+      const { error } = await insertLink(b, bSceneId, bCharacterId);
+      expect(error).toBeNull();
+    });
+
+    it("B cannot link A's character to B's scene", async () => {
+      // (character_id, owner_id) = (A's character, B) matches no character.
+      const { error } = await insertLink(b, bSceneId, aCharacterId, 1);
+      expect(error?.code).toBe("23503");
+    });
+
+    it("B cannot link B's character to A's scene", async () => {
+      // (scene_id, owner_id) = (A's scene, B) matches no scene.
+      const { error } = await insertLink(b, aSceneId, bCharacterId, 1);
+      expect(error?.code).toBe("23503");
+      expect(await readLinkAsA()).toHaveLength(1);
+    });
+
+    it("deleting a scene deletes its links", async () => {
+      const sceneId = await insertOwnedScene(a, "A's short-lived scene");
+      const { error: linkError } = await insertLink(a, sceneId, aCharacterId);
+      expect(linkError).toBeNull();
+      const before = await a.client.from("scene_characters").select("scene_id").eq("scene_id", sceneId);
+      expect(before.data).toHaveLength(1);
+
+      const { error: deleteError } = await a.client.from("scenes").delete().eq("id", sceneId);
+      expect(deleteError).toBeNull();
+
+      const after = await a.client.from("scene_characters").select("scene_id").eq("scene_id", sceneId);
+      expect(after.error).toBeNull();
+      expect(after.data).toEqual([]);
     });
   });
 

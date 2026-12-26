@@ -73,7 +73,7 @@ export interface CharacterDetail {
   createdAt: string;
   /** Signed URL of the reference image; `null` when signing failed or the file is missing. */
   imageUrl: string | null;
-  /** Number of the character's scenes; advisory for the UI (the `scenes` FK enforces the delete block). */
+  /** Number of the character's scenes; advisory for the UI (the `scene_characters` FK enforces the delete block). */
   sceneCount: number;
 }
 
@@ -82,7 +82,8 @@ export interface CharacterDetail {
 /** A freshly generated and saved scene, as returned by `POST /api/scenes`. */
 export interface GeneratedSceneResult {
   id: string;
-  characterName: string;
+  /** The scene's character names, in link `position` order. */
+  characterNames: string[];
   prompt: string;
   /** Signed URL of the scene image; `null` when signing failed after a successful save. */
   imageUrl: string | null;
@@ -93,7 +94,8 @@ export interface GeneratedSceneResult {
 /** One card of the scene gallery (`/gallery`), with a short-lived signed URL for the scene image. */
 export interface SceneGalleryItem {
   id: string;
-  characterName: string;
+  /** The scene's character names, in link `position` order. */
+  characterNames: string[];
   prompt: string;
   /** ISO 8601 timestamp. */
   createdAt: string;

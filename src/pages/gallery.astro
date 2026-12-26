@@ -36,6 +36,7 @@ if (!supabase) {
 // The server runs in UTC (Workers); pinning the zone keeps the output deterministic.
 const dateFormat = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
 const formatCreatedAt = (iso: string) => `${dateFormat.format(new Date(iso))} UTC`;
+const formatNames = (scene: SceneGalleryItem) => scene.characterNames.join(", ");
 ---
 
 <PageShell title="Gallery" width="lg">
@@ -74,7 +75,7 @@ const formatCreatedAt = (iso: string) => `${dateFormat.format(new Date(iso))} UT
                 >
                   <img
                     src={scene.imageUrl}
-                    alt={`${scene.characterName}: ${scene.prompt}`}
+                    alt={`${formatNames(scene)}: ${scene.prompt}`}
                     width="512"
                     height="512"
                     loading="lazy"
@@ -84,14 +85,14 @@ const formatCreatedAt = (iso: string) => `${dateFormat.format(new Date(iso))} UT
               ) : (
                 <div
                   class="border-border bg-muted text-muted-foreground flex aspect-square w-full items-center justify-center rounded-md border-2 border-dashed text-xs"
-                  aria-label={`${scene.characterName}: ${scene.prompt} (image unavailable)`}
+                  aria-label={`${formatNames(scene)}: ${scene.prompt} (image unavailable)`}
                   role="img"
                 >
                   No image
                 </div>
               )}
-              <span class="font-hand text-foreground truncate text-lg" title={scene.characterName}>
-                {scene.characterName}
+              <span class="font-hand text-foreground truncate text-lg" title={formatNames(scene)}>
+                {formatNames(scene)}
               </span>
               <p class="text-foreground line-clamp-3 text-sm break-words" title={scene.prompt}>
                 {scene.prompt}
@@ -116,7 +117,7 @@ const formatCreatedAt = (iso: string) => `${dateFormat.format(new Date(iso))} UT
               ) : (
                 <TextLink
                   href={`/gallery?delete=${scene.id}`}
-                  aria-label={`Delete scene: ${scene.characterName}: ${scene.prompt}`}
+                  aria-label={`Delete scene: ${formatNames(scene)}: ${scene.prompt}`}
                   className="text-destructive decoration-destructive self-start text-sm"
                 >
                   Delete

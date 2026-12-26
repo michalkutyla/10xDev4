@@ -213,21 +213,21 @@ export default function SceneGenerator({ characterNames }: Props) {
           {scene.imageUrl ? (
             <img
               src={scene.imageUrl}
-              alt={`${scene.characterName}: ${scene.prompt}`}
+              alt={`${scene.characterNames.join(", ")}: ${scene.prompt}`}
               className="border-border w-full rounded-md border-2 object-contain"
             />
           ) : (
             <div
               className="border-border bg-muted text-muted-foreground flex aspect-square w-full flex-col items-center justify-center gap-2 rounded-md border-2 border-dashed px-4 text-center text-sm"
               role="img"
-              aria-label={`${scene.characterName} (preview unavailable)`}
+              aria-label={`${scene.characterNames.join(", ")} (preview unavailable)`}
             >
               <ImageOff className="size-6" />
               Scene saved, but the preview could not be loaded.
             </div>
           )}
           <figcaption className="space-y-1 text-sm">
-            <p className="font-hand text-foreground text-lg">{scene.characterName}</p>
+            <p className="font-hand text-foreground text-lg">{scene.characterNames.join(", ")}</p>
             <p className="text-foreground break-words whitespace-pre-line">{scene.prompt}</p>
           </figcaption>
         </figure>

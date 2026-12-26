@@ -37,3 +37,14 @@ Decision (human, 2026-12-26):
 - Plan a separate judge-quality change after S-06.
 
 Progress row 1.5 stays unchecked, because its bar was not met. Total spend on the check was about $0.45.
+
+### Phase 2 note: manual check 2.7 skipped (2026-12-26)
+
+The human skipped the UI check of pre-migration scenes. The backfill was verified on the local database by the implementing agent instead:
+- reset to `20261011055613`;
+- seeded 2 scenes with psql;
+- ran `supabase migration up`.
+
+Result: 2 links at position 0, the column dropped, the character delete refused with 23503 on `scene_characters_character_id_owner_id_fkey`, and the user delete cascading cleanly. Row 2.7 stays unchecked.
+
+`npx supabase db reset` (gate 2.1) wipes local auth users: the E2E user had to be re-created.

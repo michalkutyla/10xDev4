@@ -75,7 +75,10 @@ async function seedCharacter(account: Account, name: string): Promise<string> {
   return id;
 }
 
-/** Inserts a scene row as the owner (and uploads its PNG when `withFile`); returns the scene id. */
+/**
+ * Inserts a scene row as the owner, then its `scene_characters` link at position 0 (and uploads its PNG when
+ * `withFile`); returns the scene id.
+ */
 async function seedScene(account: Account, scene: SeedScene): Promise<string> {
   const id = scene.id ?? crypto.randomUUID();
   const imagePath = `${account.id}/scenes/${id}.png`;
@@ -87,17 +90,20 @@ async function seedScene(account: Account, scene: SeedScene): Promise<string> {
   }
   const { error } = await account.client.from("scenes").insert({
     id,
-    character_id: scene.characterId,
     prompt: `scene ${id}`,
     image_path: imagePath,
     model: "test-model",
     created_at: scene.createdAt,
   });
   if (error) throw error;
+  const { error: linkError } = await account.client
+    .from("scene_characters")
+    .insert({ scene_id: id, character_id: scene.characterId, position: 0 });
+  if (linkError) throw linkError;
   return id;
 }
 
-/** Deletes the account's scene files and rows, then its characters (scenes first: composite FK). */
+/** Deletes the account's scene files and rows (links cascade), then its characters (scenes first: composite FK). */
 async function cleanUp(account: Account) {
   const { data: files } = await account.client.storage.from(BUCKET).list(`${account.id}/scenes`);
   if (files && files.length > 0) {
@@ -191,10 +197,10 @@ describe("listScenes", () => {
 
     it("returns each scene's own character name", async () => {
       const page = await listScenes(account.client);
-      expect(page.scenes.map((scene) => [scene.id, scene.characterName])).toEqual([
-        [withFileId, "Bartek"],
-        [missingFileId, "Zosia"],
-        [otherWithFileId, "Zosia"],
+      expect(page.scenes.map((scene) => [scene.id, scene.characterNames])).toEqual([
+        [withFileId, ["Bartek"]],
+        [missingFileId, ["Zosia"]],
+        [otherWithFileId, ["Zosia"]],
       ]);
       expect(page.scenes.every((scene) => scene.prompt === `scene ${scene.id}`)).toBe(true);
     });
@@ -247,7 +253,7 @@ describe("listScenes", () => {
     it("B sees only its own scene, none of A's", async () => {
       const page = await listScenes(b.client);
       expect(page.scenes.map((scene) => scene.id)).toEqual([bSceneId]);
-      expect(page.scenes[0]?.characterName).toBe("Bea");
+      expect(page.scenes[0]?.characterNames).toEqual(["Bea"]);
       expect(page.hasMore).toBe(false);
     });
   });

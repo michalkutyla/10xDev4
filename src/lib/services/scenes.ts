@@ -79,12 +79,13 @@ interface SceneGalleryRow {
   prompt: string;
   image_path: string;
   created_at: string;
-  /** Many-to-one embed through the composite FK; `null` only if the embed is broken. */
-  characters: { name: string | null } | null;
+  /** One-to-many embed of the scene's links; each embeds its character through the composite FK. */
+  scene_characters: { position: number; characters: { name: string | null } | null }[] | null;
 }
 
-// The FK is named explicitly so PostgREST cannot treat the scenes -> characters relationship as ambiguous.
-const SCENE_GALLERY_COLUMNS = "id, prompt, image_path, created_at, characters!scenes_character_id_owner_id_fkey(name)";
+// The FK is named explicitly so PostgREST cannot treat the scene_characters -> characters relationship as ambiguous.
+const SCENE_GALLERY_COLUMNS =
+  "id, prompt, image_path, created_at, scene_characters(position, characters!scene_characters_character_id_owner_id_fkey(name))";
 
 /**
  * Escapes the LIKE/ILIKE wildcards `%` and `_` and the escape character `\` (Postgres' default escape),
@@ -149,8 +150,9 @@ function supabaseAttemptStore(supabase: SupabaseClient): AttemptStore {
 /**
  * Turns `(characterName, scenePrompt)` into a saved scene for the current user.
  * Order: look up the character, download its reference, run the judge-verified generation loop, upload the
- * accepted image, insert the row. If the insert fails the uploaded file is removed again, so a scene row never
- * points at a missing file. Aborting provider failures propagate as `AiProviderError`; the caller maps them.
+ * accepted image, insert the scene row, then its `scene_characters` links. If the scene insert fails the uploaded
+ * file is removed again; if the link insert fails the scene row is deleted and then the file is removed, so a scene
+ * is never left without its characters or pointing at a missing file. Aborting provider failures propagate as `AiProviderError`; the caller maps them.
  */
 export async function generateSceneForCharacter(
   supabase: SupabaseClient,
@@ -241,12 +243,11 @@ export async function generateSceneForCharacter(
     return { ok: false, kind: "upload_failed", message: uploadError.message, attempts, totalCostUsd };
   }
 
-  // 6. Then the row; on failure remove the file again.
+  // 6. Then the scene row; on failure remove the file again.
   const { data: row, error: insertError } = await supabase
     .from("scenes")
     .insert({
       id: sceneId,
-      character_id: character.id,
       prompt: input.scenePrompt,
       image_path: imagePath,
       model: image.model,
@@ -268,7 +269,17 @@ export async function generateSceneForCharacter(
     return { ok: false, kind: "db_failed", message: insertError.message, attempts, totalCostUsd };
   }
 
-  // 7. Signed URL; a signing failure does not undo the saved scene.
+  // 7. Then the links, in position order; there is no transaction, so on failure delete the scene row, then the file.
+  const sceneCharacters = [character];
+  const { error: linkError } = await supabase
+    .from("scene_characters")
+    .insert(sceneCharacters.map((linked, position) => ({ scene_id: sceneId, character_id: linked.id, position })));
+  if (linkError) {
+    await removeUnlinkedScene(supabase, sceneId, imagePath, linkError.message);
+    return { ok: false, kind: "db_failed", message: linkError.message, attempts, totalCostUsd };
+  }
+
+  // 8. Signed URL; a signing failure does not undo the saved scene.
   let imageUrl: string | null = null;
   const { data: signed, error: signError } = await supabase.storage
     .from(IMAGES_BUCKET)
@@ -284,7 +295,7 @@ export async function generateSceneForCharacter(
     ok: true,
     scene: {
       id: row.id,
-      characterName: character.name,
+      characterNames: sceneCharacters.map((linked) => linked.name),
       prompt: row.prompt,
       imageUrl,
       createdAt: row.created_at,
@@ -331,14 +342,15 @@ export async function listScenes(supabase: SupabaseClient, limit = GALLERY_SCENE
   }
 
   const scenes = rows.map((row): SceneGalleryItem => {
-    const characterName = row.characters?.name;
-    if (characterName == null) {
+    const links = [...(row.scene_characters ?? [])].sort((a, b) => a.position - b.position);
+    const names = links.map((link) => link.characters?.name);
+    if (names.length === 0 || names.some((name) => name == null)) {
       // eslint-disable-next-line no-console -- the plan logs errors via console.error (Workers observability)
-      console.error("[scenes] Scene has no embedded character name", { sceneId: row.id });
+      console.error("[scenes] Scene has a missing embedded character name", { sceneId: row.id });
     }
     return {
       id: row.id,
-      characterName: characterName ?? "",
+      characterNames: names.filter((name): name is string => name != null),
       prompt: row.prompt,
       createdAt: row.created_at,
       imageUrl: signedUrls.get(row.image_path) ?? null,
@@ -346,6 +358,38 @@ export async function listScenes(supabase: SupabaseClient, limit = GALLERY_SCENE
   });
 
   return { scenes, hasMore };
+}
+
+/**
+ * Undoes a scene whose link insert failed: deletes the scene row first (no row may point at a removed file),
+ * then its image. Failures are logged; the caller reports the scene as not saved either way.
+ */
+async function removeUnlinkedScene(
+  supabase: SupabaseClient,
+  sceneId: string,
+  imagePath: string,
+  linkError: string,
+): Promise<void> {
+  const { error: deleteError } = await supabase.from("scenes").delete().eq("id", sceneId);
+  if (deleteError) {
+    // eslint-disable-next-line no-console -- the plan logs errors via console.error (Workers observability)
+    console.error("[scenes] Failed to delete scene row after link insert error", {
+      sceneId,
+      linkError,
+      message: deleteError.message,
+    });
+    return;
+  }
+  const { error: removeError } = await supabase.storage.from(IMAGES_BUCKET).remove([imagePath]);
+  if (removeError) {
+    // eslint-disable-next-line no-console -- the plan logs errors via console.error (Workers observability)
+    console.error("[scenes] Failed to remove scene image after link insert error", {
+      sceneId,
+      imagePath,
+      linkError,
+      message: removeError.message,
+    });
+  }
 }
 
 export type DeleteSceneResult = { ok: true } | { ok: false; kind: "not_found" | "db_failed"; message: string };

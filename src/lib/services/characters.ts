@@ -202,9 +202,10 @@ export async function getCharacter(supabase: SupabaseClient, id: string): Promis
     return null;
   }
 
+  // One `scene_characters` link per scene the character appears in.
   const { count, error: countError } = await supabase
-    .from("scenes")
-    .select("id", { count: "exact", head: true })
+    .from("scene_characters")
+    .select("scene_id", { count: "exact", head: true })
     .eq("character_id", id);
   if (countError) {
     throw new Error(`Failed to count scenes: ${countError.message}`);
@@ -319,8 +320,9 @@ export async function renameCharacter(
 }
 
 /**
- * Deletes the character row, then its reference image. A character that still has scenes is rejected by the
- * `scenes` composite FK (`23503`). The file is removed only after the row is gone; a failed removal is logged.
+ * Deletes the character row, then its reference image. A character that still appears in any scene is rejected by
+ * the `scene_characters` composite FK (`23503`). The file is removed only after the row is gone; a failed removal
+ * is logged.
  */
 export async function deleteCharacter(supabase: SupabaseClient, id: string): Promise<UpdateCharacterResult> {
   const current = await readImagePath(supabase, id);

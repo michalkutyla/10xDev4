@@ -453,10 +453,10 @@ Replace the single select with an accessible checkbox group in the S-09 style, e
 
 #### Automated
 
-- [x] 1.1 AI service tests pass, with the N = 1 assertions unmodified: `npx vitest run tests/ai-services.test.ts`
-- [x] 1.2 Full test suite passes: `npm test`
-- [x] 1.3 Lint passes: `npm run lint`
-- [x] 1.4 Type check passes: `npx astro sync && npx astro check`
+- [x] 1.1 AI service tests pass, with the N = 1 assertions unmodified: `npx vitest run tests/ai-services.test.ts` — 4e14128
+- [x] 1.2 Full test suite passes: `npm test` — 4e14128
+- [x] 1.3 Lint passes: `npm run lint` — 4e14128
+- [x] 1.4 Type check passes: `npx astro sync && npx astro check` — 4e14128
 
 #### Manual
 
@@ -466,12 +466,12 @@ Replace the single select with an accessible checkbox group in the S-09 style, e
 
 #### Automated
 
-- [ ] 2.1 Migration applies on a fresh local database: `npx supabase db reset`
-- [ ] 2.2 Full test suite passes, including isolation: `npm test`
-- [ ] 2.3 Lint passes: `npm run lint`
-- [ ] 2.4 Type check passes: `npx astro sync && npx astro check`
-- [ ] 2.5 Production build succeeds: `npm run build`
-- [ ] 2.6 Existing E2E specs still pass: `npx playwright test`
+- [x] 2.1 Migration applies on a fresh local database: `npx supabase db reset`
+- [x] 2.2 Full test suite passes, including isolation: `npm test`
+- [x] 2.3 Lint passes: `npm run lint`
+- [x] 2.4 Type check passes: `npx astro sync && npx astro check`
+- [x] 2.5 Production build succeeds: `npm run build`
+- [x] 2.6 Existing E2E specs still pass: `npx playwright test`
 
 #### Manual
 

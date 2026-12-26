@@ -52,10 +52,17 @@ describe("POST /api/scenes (route integration)", () => {
     });
 
     expect(status).toBe(200);
-    const scene = body.scene as { id?: string; imageUrl?: string | null };
+    const scene = body.scene as { id?: string; imageUrl?: string | null; characterNames?: string[] };
     expect(scene.id).toEqual(expect.any(String));
     expect(scene.imageUrl).toEqual(expect.any(String));
+    expect(scene.characterNames).toEqual([CHARACTER_NAME]);
     expect(await countScenes(account)).toBe(1);
+    const { data: links, error: linksError } = await account.client
+      .from("scene_characters")
+      .select("scene_id, position, characters!scene_characters_character_id_owner_id_fkey(name)")
+      .eq("scene_id", String(scene.id));
+    expect(linksError).toBeNull();
+    expect(links).toEqual([{ scene_id: scene.id, position: 0, characters: { name: CHARACTER_NAME } }]);
     expect(await listSceneFiles(account)).toEqual([`${String(scene.id)}.png`]);
     expect(calls).toEqual({ generateCalls: 1, judgeCalls: 1 });
     expect((await listAttempts(account)).map((attempt) => attempt.status)).toEqual(["accepted"]);
