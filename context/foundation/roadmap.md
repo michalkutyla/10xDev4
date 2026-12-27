@@ -3,7 +3,7 @@ project: DoodleFam
 version: 1
 status: draft
 created: 2026-09-27
-updated: 2026-12-26
+updated: 2026-12-27
 prd_version: 2
 main_goal: speed
 top_blocker: external
@@ -18,7 +18,6 @@ milestone_status: open
 > Edit-in-place; the next milestone continues this file. Archive only when an independent roadmap replaces it.
 > Slices below are listed in dependency order. The "At a glance" table is the index.
 > Identyfikatory M-2 kontynuują numerację M-1 (F-03, S-06…), żeby nie myliły się z wpisami w `## Done`. `PRD refs` wskazują na `prd-v2.md`.
-- **S-06: użytkownik wybiera w generatorze od 1 do 5 postaci, opisuje scenę i dostaje obraz zaakceptowany dopiero wtedy, gdy każda z postaci przejdzie weryfikację wyglądu, w niezmienionym limicie prób; istniejące sceny zostają scenami z jedną postacią.** — Archived 2026-12-26 → `context/archive/2026-12-25-multi-character-scene/`. Lesson: —.
 
 ## Milestone
 
@@ -179,6 +178,9 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Usuwanie hurtowe / nowe zasady usuwania** — Why parked: PRD v2 §Non-Goals.
 - **Publiczne udostępnianie/eksport dziennika** — Why parked: PRD v1 §Non-Goals, nadal poza zakresem.
 - **Generowanie w tle (poza żądaniem użytkownika)** — Why parked: synchroniczna pętla zostaje; wraca, jeśli Open Roadmap Question 5 okaże się krytyczne.
+- **Generowanie postaci z opisu** (pomysł 2026-12-27) — użytkownik tworzy postać bez własnego obrazu: opisuje wygląd, aplikacja generuje obraz referencyjny do akceptacji i zapisuje go jak dziś wgrany. Why parked: poza zakresem PRD v2 (FR dotyczą postaci z wgranym obrazem); kandydat na M-3.
+- **Status generacji z opiniami sędziego i ostatnia próba przy porażce** (pomysł 2026-12-27) — w trakcie generowania użytkownik widzi, która to próba i co sędzia zakwestionował (per postać), a po wyczerpaniu limitu dostaje ostatni odrzucony obraz z uzasadnieniem zamiast samego komunikatu. Why parked: wykracza poza S-08 (S-08 wskazuje tylko, które postacie nie przeszły) i łamie dzisiejszą zasadę „do użytkownika trafia tylko zaakceptowany obraz” — wymaga decyzji produktowej (np. wyraźnie oznaczony podgląd odrzuconej próby, bez zapisu w galerii). Dane już są: `scene_attempts.reasons` i `character_results` (S-06). Kandydat na M-3; część „które postacie i dlaczego” może wejść do S-08, jeśli zdecydujesz przy jego planowaniu.
+- **Parametry postaci (np. wzrost, wiek/rozmiar)** (pomysł 2026-12-27) — postać dostaje opcjonalne cechy liczbowe/opisowe, które generator dostaje w prompcie, a sędzia porównuje względnie między postaciami, żeby przy kilku postaciach zachować proporcje. Why parked: nowe pola modelu danych spoza PRD v2; kandydat na M-3. Motywacja: S-06 faza 1 pokazała, że ani Haiku, ani Sonnet nie wyłapują błędów skali z samego obrazu (`context/archive/2026-12-25-multi-character-scene/change.md`).
 
 ## Milestone History
 
@@ -195,3 +197,4 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **S-05: użytkownik podmienia obraz referencyjny postaci albo usuwa postać** — Archived 2026-10-20 → `context/archive/2026-10-18-edit-delete-character/`. Lesson: —.
 - **S-09: użytkownik widzi na wszystkich stronach spójny wygląd — jaśniejszy, bardziej wesoły, kojarzący się z rysowaniem — zamiast domyślnego szablonu.** — Archived 2026-11-13 → `context/archive/2026-11-13-drawing-look/`. Lesson: —.
 - **F-03: (foundation) jedno wywołanie generatora z 2–5 referencjami i ocena sędziego dla każdej postaci osobno działają z produkcyjnego środowiska; wiadomo, przy ilu postaciach wygląd się utrzymuje i ile kosztuje próba przy N postaciach.** — Archived 2026-12-25 → `context/archive/2026-10-23-multi-reference-spike/`. Lesson: —.
+- **S-06: użytkownik wybiera w generatorze od 1 do 5 postaci, opisuje scenę i dostaje obraz zaakceptowany dopiero wtedy, gdy każda z postaci przejdzie weryfikację wyglądu, w niezmienionym limicie prób; istniejące sceny zostają scenami z jedną postacią.** — Archived 2026-12-26 → `context/archive/2026-12-25-multi-character-scene/`. Lesson: —.
