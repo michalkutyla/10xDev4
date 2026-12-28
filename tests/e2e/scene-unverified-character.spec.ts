@@ -1,9 +1,10 @@
 // risk: S-08 — in a multi-character scene the judge rejects one character, and the user can't tell which one: the
-// round status blames the wrong character (or all of them), or the saved unverified scene is not labelled.
-// facet: with 2 characters and the judge rejecting only one, the round list on /scenes shows that character as
-// didn't pass (with the failed feature) and the other as passed; after exhaustion the scene is labelled
-// "Not verified" naming only the rejected character, on /scenes and on /gallery. Per-character verdicts, the
-// stream events and the link flags are covered by tests/scene-attempts.test.ts and tests/scenes-route.test.ts.
+// attempt list blames the wrong character (or all of them), or the attempt the user saves is not labelled.
+// facet: with 2 characters and the judge rejecting only one, the attempt list on /scenes shows that character as
+// didn't pass (with the failed feature) and the other as passed; after exhaustion the user saves the rejected
+// attempt, and the gallery labels it "Not verified" naming only the rejected character (S-08 Phase 5).
+// Per-character verdicts, the stream events and the link flags are covered by tests/scene-attempts.test.ts,
+// tests/scenes-route.test.ts and tests/scene-attempt-save.test.ts.
 // seed: tests/e2e/seed.spec.ts
 // mocked: OpenRouter (server-side) via tests/e2e/mocks/openrouter-mock.mjs; auth, routing, DB and storage are real.
 import { test, expect, type Page } from "@playwright/test";
@@ -44,7 +45,7 @@ async function generateScene(page: Page, prompt: string): Promise<void> {
 }
 
 test.describe("S-08 per-character verdicts: one character fails the check", () => {
-  test("the round list and the Not verified label name only the character the judge rejected", async ({
+  test("the attempt list and the saved attempt's Not verified label name only the character the judge rejected", async ({
     page,
     request,
   }) => {
@@ -71,29 +72,36 @@ test.describe("S-08 per-character verdicts: one character fails the check", () =
     await expect(characters.getByRole("checkbox", { name: passingName })).toBeChecked();
     await characters.getByRole("checkbox", { name: rejectedName }).check();
 
-    // While the rounds run, the round list shows the rejected character as didn't pass, with the failed feature,
+    // While the rounds run, the first attempt shows the rejected character as didn't pass, with the failed feature,
     // and the other one as passed.
     await generateScene(page, prompt);
     await expect(page.getByRole("status")).toContainText(new RegExp(`Round [1-${MAX_ATTEMPTS}] of ${MAX_ATTEMPTS}`));
-    const roundItems = page.getByRole("listitem");
-    const rejectedItem = roundItems.filter({ hasText: `Didn't pass: ${rejectedName}` });
+    const attempts = page.getByRole("region", { name: "Attempts" });
+    const firstAttempt = attempts
+      .getByRole("listitem")
+      .filter({ has: page.getByRole("img", { name: "Attempt 1 image" }) });
+    // The attempt's own items are its per-character verdicts.
+    const characterItems = firstAttempt.getByRole("listitem");
+    const rejectedItem = characterItems.filter({ hasText: `Didn't pass: ${rejectedName}` });
     await expect(rejectedItem).toBeVisible();
     await expect(rejectedItem.getByRole("listitem").filter({ hasText: "hair" })).toBeVisible();
-    await expect(roundItems.filter({ hasText: `Passed: ${passingName}` })).toBeVisible();
-    await expect(roundItems.filter({ hasText: `Didn't pass: ${passingName}` })).toHaveCount(0);
+    await expect(characterItems.filter({ hasText: `Passed: ${passingName}` })).toBeVisible();
+    await expect(characterItems.filter({ hasText: `Didn't pass: ${passingName}` })).toHaveCount(0);
     await expect(page.getByText("Automatic check — can be wrong.")).toBeVisible();
 
-    // Every round rejects the same character, so the scene is saved unverified, naming only that character.
-    const image = page.getByRole("img", { name: imageName });
-    await expect(image).toBeVisible();
-    const result = page.getByRole("figure").filter({ has: image });
-    await expect(result.getByText("Not verified", { exact: true })).toBeVisible();
-    await expect(result.getByText(`Didn't pass: ${rejectedName}`, { exact: true })).toBeVisible();
+    // Every round rejects the same character: nothing is saved, and every attempt can be saved.
+    await expect(page.getByText(/couldn't get an image that keeps your characters' look after 3 tries/i)).toBeVisible();
+    await expect(page.getByRole("img", { name: imageName })).toHaveCount(0);
+    await expect(attempts.getByRole("button", { name: /^Save attempt \d to gallery$/ })).toHaveCount(MAX_ATTEMPTS);
 
     // The scene went through the mock: every attempt, 2 judge calls each.
     await expectMockAnswered(request, mockCallsBefore, { generate: MAX_ATTEMPTS, judge: 2 * MAX_ATTEMPTS });
 
-    // The gallery card carries the same label, naming only the rejected character.
+    // Save the last rejected attempt.
+    await attempts.getByRole("button", { name: `Save attempt ${MAX_ATTEMPTS} to gallery` }).click();
+    await expect(attempts.getByText("Saved — Not verified", { exact: true })).toBeVisible();
+
+    // The gallery card carries the label, naming only the rejected character.
     await page.getByRole("link", { name: "Gallery", exact: true }).click();
     await page.waitForURL("/gallery");
     const card = page

@@ -54,7 +54,7 @@ Otwieram generator, wybieram dwie postacie, opisuję scenę i dostaję obraz z o
 - Istniejące postacie i sceny dalej widoczne po wdrożeniu v2.
 - Izolacja danych między kontami zachowana.
 - Użytkownik dostaje wyłącznie obrazy zaakceptowane przez sędziego; limit prób na scenę i dzienny limit bez zmian — także dla scen z kilkoma postaciami.
-  - _Zmiana 2026-12-28 (S-08, decyzja 2026-12-27, `context/changes/failed-characters-message/plan.md`):_ po wyczerpaniu limitu prób ostatni odrzucony obraz może trafić do użytkownika i do galerii, ale zawsze z etykietą „Not verified” i nazwami postaci, które nie przeszły. Domyślnym wynikiem pozostaje scena zweryfikowana; limity prób bez zmian.
+  - _Zmiana 2026-12-28 (S-08, decyzja 2026-12-27, `context/changes/failed-characters-message/plan.md`):_ użytkownik widzi obraz każdej ocenionej próby z werdyktem sędziego i może sam zapisać dowolną odrzuconą próbę w galerii; taka scena zawsze ma etykietę „Not verified” i nazwy postaci, które nie przeszły. Niezweryfikowane sceny trafiają do galerii wyłącznie wtedy, gdy użytkownik je zapisze — po wyczerpaniu limitu nic nie zapisuje się automatycznie (doprecyzowanie z 2026-12-28, faza 5). Niezapisane obrazy prób są usuwane po 24 h. Domyślnym wynikiem pozostaje scena zweryfikowana; limity prób bez zmian.
 
 ## User Stories
 
@@ -123,7 +123,7 @@ Dziś reguła obejmuje jedną postać: system generuje obraz z jej referencją, 
 
 Wejście to wybrane postacie (każda z własnym obrazem referencyjnym) i opis sceny. Wynik to jeden zaakceptowany obraz albo — po wyczerpaniu limitu — komunikat wskazujący, które postacie nie przeszły weryfikacji. Użytkownik spotyka regułę w generatorze scen, a jej skutek w galerii.
 
-> _Zmiana 2026-12-28 (S-08):_ po wyczerpaniu limitu wynikiem jest ostatni odrzucony obraz zapisany jako scena oznaczona „Not verified” (z postaciami, które nie przeszły) razem z komunikatem; sam komunikat bez obrazu zostaje tylko wtedy, gdy żadna próba nie dała obrazu. Zob. Guardrails.
+> _Zmiana 2026-12-28 (S-08, faza 5):_ po wyczerpaniu limitu wynikiem jest komunikat (bez automatycznego zapisu) oraz lista wszystkich prób z obrazami i werdyktem; użytkownik może zapisać wybraną odrzuconą próbę jako scenę oznaczoną „Not verified” (z postaciami, które nie przeszły). Niezweryfikowane sceny trafiają do galerii tylko wtedy, gdy użytkownik je zapisze. Zob. Guardrails.
 
 ## Access Control Changes
 

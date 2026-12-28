@@ -13,8 +13,12 @@ export interface SceneStreamRound {
 
 export interface SceneStreamRoundResult {
   attempt: number;
+  /** The round's attempt id; a rejected attempt is saved through it. */
+  attemptId: string;
   status: "accepted" | "rejected" | "failed";
   characters: SceneRoundCharacter[];
+  /** The round's stored image; `null` for a failed round or when storing it failed. */
+  imageUrl: string | null;
 }
 
 export interface SceneGenerationRequest {
@@ -32,10 +36,14 @@ export interface SceneStreamState {
   round: SceneStreamRound | null;
   /** The last finished round's verdicts; `null` until the first `round_result`. */
   lastResult: SceneStreamRoundResult | null;
+  /** Every finished round of the current request, in order (S-08 Phase 5). */
+  attempts: SceneStreamRoundResult[];
+  /** What the current request was sent with; a saved attempt is sent with the same characters and scene. */
+  request: SceneGenerationRequest | null;
   scene: GeneratedSceneResult | null;
-  /** The exhaustion message that comes with an unverified scene. */
-  notice: string | null;
   error: string | null;
+  /** The error's `kind` (e.g. `no_matching_result`); `null` when there is none or it was not reported. */
+  errorKind: string | null;
   generate: (request: SceneGenerationRequest) => Promise<void>;
 }
 
@@ -57,9 +65,11 @@ export function useSceneStream(): SceneStreamState {
   const [pending, setPending] = useState(false);
   const [round, setRound] = useState<SceneStreamRound | null>(null);
   const [lastResult, setLastResult] = useState<SceneStreamRoundResult | null>(null);
+  const [attempts, setAttempts] = useState<SceneStreamRoundResult[]>([]);
+  const [lastRequest, setLastRequest] = useState<SceneGenerationRequest | null>(null);
   const [scene, setScene] = useState<GeneratedSceneResult | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [errorKind, setErrorKind] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   // Leaving the page cancels the stream, which aborts the server's loop.
@@ -72,11 +82,13 @@ export function useSceneStream(): SceneStreamState {
 
     setPending(true);
     setError(null);
+    setErrorKind(null);
     // Drop the previous scene and rounds so a failed request never leaves an earlier image next to its error.
     setScene(null);
-    setNotice(null);
     setRound(null);
     setLastResult(null);
+    setAttempts([]);
+    setLastRequest(request);
 
     let response: Response;
     try {
@@ -104,7 +116,9 @@ export function useSceneStream(): SceneStreamState {
         // Handled by the fallback message below.
       }
       if (!controller.signal.aborted) {
-        setError((body as ApiErrorBody | null)?.error?.message ?? UNEXPECTED_ERROR_MESSAGE);
+        const apiError = (body as ApiErrorBody | null)?.error;
+        setError(apiError?.message ?? UNEXPECTED_ERROR_MESSAGE);
+        setErrorKind(apiError?.kind ?? null);
         setPending(false);
       }
       return;
@@ -121,16 +135,25 @@ export function useSceneStream(): SceneStreamState {
         case "round_started":
           setRound({ attempt: event.attempt, maxAttempts: event.maxAttempts });
           break;
-        case "round_result":
-          setLastResult({ attempt: event.attempt, status: event.status, characters: event.characters });
+        case "round_result": {
+          const result: SceneStreamRoundResult = {
+            attempt: event.attempt,
+            attemptId: event.attemptId,
+            status: event.status,
+            characters: event.characters,
+            imageUrl: event.imageUrl,
+          };
+          setLastResult(result);
+          setAttempts((previous) => [...previous, result]);
           break;
+        }
         case "done":
           progress.finished = true;
           if (event.ok) {
             setScene(event.scene);
-            setNotice(event.notice ?? null);
           } else {
             setError(event.error.message || UNEXPECTED_ERROR_MESSAGE);
+            setErrorKind(event.error.kind);
           }
           break;
       }
@@ -162,5 +185,5 @@ export function useSceneStream(): SceneStreamState {
     setPending(false);
   }, []);
 
-  return { pending, round, lastResult, scene, notice, error, generate };
+  return { pending, round, lastResult, attempts, request: lastRequest, scene, error, errorKind, generate };
 }

@@ -1,8 +1,9 @@
 // S-02, S-06: generate a scene with 1-5 of the user's characters (JSON in; called by the /scenes island).
 // S-08: refusals found before any paid call (validation, auth, configuration, characters, references, daily budget)
 // stay plain JSON with their status. After them the answer is a 200 NDJSON stream (`SceneStreamEvent` lines):
-// `round_started` / `round_result` per round, then exactly one `done` with the scene (verified or not) or the error.
-// When the attempt limit runs out, the last rejected image comes back as an unverified scene with a `notice`.
+// `round_started` / `round_result` per round (with the attempt id and its stored image), then exactly one `done`
+// with the accepted scene or the error. When the attempt limit runs out nothing is saved (`no_matching_result`); the
+// user can save one of the attempts with `POST /api/scenes/attempts/[id]/save` (S-08 Phase 5).
 
 import type { APIRoute } from "astro";
 import { OPENROUTER_API_KEY, OPENROUTER_BASE_URL } from "astro:env/server";
@@ -20,7 +21,7 @@ import {
   type GenerateSceneErrorKind,
   type PreparedScene,
 } from "@/lib/services/scenes";
-import type { GeneratedSceneResult, SceneStreamEvent } from "@/types";
+import type { SceneStreamEvent } from "@/types";
 
 export const prerender = false;
 
@@ -88,8 +89,10 @@ function toStreamEvent(event: RoundEvent): SceneStreamEvent {
   return {
     type: "round_result",
     attempt: event.attempt,
+    attemptId: event.attemptId,
     status: event.status,
     characters: event.characters.map(({ name, accepted, reasons }) => ({ name, accepted, reasons })),
+    imageUrl: event.imageUrl,
     ...(event.errorKind ? { errorKind: event.errorKind } : {}),
   };
 }
@@ -149,7 +152,7 @@ export const POST: APIRoute = async (context) => {
   // Pre-stream checks (lookups, references, daily budget): their refusals keep their JSON status (S-08).
   let prepared: PreparedScene;
   try {
-    const preparation = await prepareSceneGeneration(supabase, parsed.data);
+    const preparation = await prepareSceneGeneration(supabase, user.id, parsed.data);
     if (!preparation.ok) {
       const mapped = SERVICE_ERRORS[preparation.kind];
       logError({ kind: preparation.kind, message: preparation.message });
@@ -196,24 +199,7 @@ export const POST: APIRoute = async (context) => {
         write(doneError(mapped.kind, message));
         return;
       }
-      const scene: GeneratedSceneResult = result.scene;
-      if (!scene.verified) {
-        // The attempt limit ran out; the last rejected image was saved as an unverified scene.
-        // Attempts and cost stay queryable in `scene_attempts` (request_id = scene id).
-        // eslint-disable-next-line no-console -- same Workers observability channel as logError
-        console.warn("[api/scenes] Saved unverified scene", {
-          sceneId: scene.id,
-          failedCharacters: scene.failedCharacters,
-        });
-        write({
-          type: "done",
-          ok: true,
-          scene,
-          notice: result.notice ?? noMatchingResultMessage(scene.characterNames.length),
-        });
-        return;
-      }
-      write({ type: "done", ok: true, scene });
+      write({ type: "done", ok: true, scene: result.scene });
     } catch (error) {
       if (error instanceof AiProviderError) {
         const mapped = PROVIDER_ERRORS[error.kind];

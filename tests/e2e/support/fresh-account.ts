@@ -1,7 +1,8 @@
 // Fresh-account fixtures for E2E specs whose flow writes scene attempts. Attempt rows can't be deleted (by design,
 // see the scene_attempts migration) and count against a daily cap, so such a spec must not run as the shared
 // E2E user. Everything goes through the app's own routes or the user's own session (anon key + RLS) - never a
-// service_role key. What stays behind: the throwaway local auth user and its attempt rows.
+// service_role key. What stays behind: the throwaway local auth user and its attempt rows (their stored images are
+// removed, S-08 Phase 5).
 import { expect, test, type Page } from "@playwright/test";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
@@ -61,11 +62,30 @@ async function ownClient(account: FreshAccount): Promise<SupabaseClient> {
 }
 
 /**
- * Deletes everything the account owns that RLS lets the owner delete: scenes (rows + files), then characters
- * (rows + reference files). Every call is asserted, and the read-back must find nothing left.
+ * Deletes everything the account owns that RLS lets the owner delete: stored attempt images (files, then their
+ * `image_path`), scenes (rows + files), then characters (rows + reference files). Every call is asserted, and the
+ * read-back must find nothing left.
  */
 export async function deleteOwnedData(account: FreshAccount): Promise<void> {
   const client = await ownClient(account);
+
+  // Attempt rows can't be deleted, but their images can: remove the files, then forget the paths.
+  const attempts = await client.from("scene_attempts").select("id, image_path").not("image_path", "is", null);
+  expect(attempts.error).toBeNull();
+  const attemptFiles = (attempts.data ?? []).map((row) => row.image_path as string);
+  if (attemptFiles.length > 0) {
+    const removed = await client.storage.from(BUCKET).remove(attemptFiles);
+    expect(removed.error).toBeNull();
+    expect(removed.data).toHaveLength(attemptFiles.length);
+    const cleared = await client
+      .from("scene_attempts")
+      .update({ image_path: null })
+      .in(
+        "id",
+        (attempts.data ?? []).map((row) => row.id as string),
+      );
+    expect(cleared.error).toBeNull();
+  }
 
   const scenes = await client.from("scenes").select("id, image_path");
   expect(scenes.error).toBeNull();
@@ -84,7 +104,12 @@ export async function deleteOwnedData(account: FreshAccount): Promise<void> {
 
   const scenesLeft = await client.from("scenes").select("id", { count: "exact", head: true });
   const charactersLeft = await client.from("characters").select("id", { count: "exact", head: true });
+  const attemptImagesLeft = await client
+    .from("scene_attempts")
+    .select("id", { count: "exact", head: true })
+    .not("image_path", "is", null);
   expect(scenesLeft.count).toBe(0);
   expect(charactersLeft.count).toBe(0);
+  expect(attemptImagesLeft.count).toBe(0);
   await client.auth.signOut({ scope: "local" });
 }

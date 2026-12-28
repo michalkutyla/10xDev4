@@ -533,12 +533,12 @@ E2E: exhaustion shows three attempts, saving attempt 2 puts a "Not verified" sce
 
 #### Automated
 
-- [ ] 5.1 Migration applies on the local DB: `npx supabase migration up --local`
-- [ ] 5.2 Full test suite passes: `npm test`
-- [ ] 5.3 E2E suite passes: `npx playwright test`
-- [ ] 5.4 Lint passes: `npm run lint`
-- [ ] 5.5 Type check passes: `npx astro sync && npx astro check`
-- [ ] 5.6 Production build succeeds: `npm run build`
+- [x] 5.1 Migration applies on the local DB: `npx supabase migration up --local`
+- [x] 5.2 Full test suite passes: `npm test`
+- [x] 5.3 E2E suite passes: `npx playwright test`
+- [x] 5.4 Lint passes: `npm run lint`
+- [x] 5.5 Type check passes: `npx astro sync && npx astro check`
+- [x] 5.6 Production build succeeds: `npm run build`
 
 #### Manual
 

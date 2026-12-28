@@ -1,6 +1,8 @@
 // Scenes (S-02, S-06): character lookup by ids -> scene generation -> image upload + row and link inserts -> signed URL.
 // S-08: split into `prepareSceneGeneration` (lookups, references, daily budget) and `runSceneGeneration` (the loop
-// and the save), so the route can refuse cheaply before it opens its progress stream.
+// and the save), so the route can refuse cheaply before it opens its progress stream. Phase 5: every judged round's
+// image is stored under `<uid>/attempts/`, a rejected one can be saved with `saveSceneAttempt`, and unsaved attempt
+// files older than `ATTEMPT_IMAGE_RETENTION_HOURS` are removed at the start of the user's next generation.
 // Always called with the request's Supabase client so RLS applies; never sets `owner_id`, never uses a service-role key.
 // Free of `astro:env` (the API key is passed in) and of `@/` aliases, so vitest can import the pure helpers.
 
@@ -10,10 +12,12 @@ import { z } from "zod";
 import { GALLERY_SCENE_LIMIT, MAX_ATTEMPTS_PER_SCENE, MAX_SCENE_PROMPT_LENGTH } from "../scenes-constants";
 import { DEFAULT_GENERATOR_MODEL, generateScene, MAX_SCENE_CHARACTERS } from "./ai/imageGenerator";
 import { judgeScene } from "./ai/judge";
+import type { CharacterVerdict } from "./ai/judge";
 import {
   dailyLimitReached,
   extensionForMediaType,
   runVerifiedGeneration,
+  type AttemptImage,
   type AttemptStore,
   type RoundEvent,
   type SceneCharacter,
@@ -24,6 +28,11 @@ export { MAX_SCENE_CHARACTERS, MAX_SCENE_PROMPT_LENGTH, extensionForMediaType };
 
 const IMAGES_BUCKET = "images";
 const SIGNED_URL_TTL_SECONDS = 3600;
+
+/** Unsaved attempt files older than this are removed at the start of the same user's next generation. */
+export const ATTEMPT_IMAGE_RETENTION_HOURS = 24;
+/** At most this many attempt files are removed per generation (best effort; the rest go next time). */
+export const ATTEMPT_IMAGE_CLEANUP_BATCH = 50;
 
 const MEDIA_TYPE_BY_EXTENSION: Record<string, string> = {
   png: "image/png",
@@ -64,7 +73,7 @@ export type GenerateSceneErrorKind =
 
 /**
  * One character: word-for-word the S-03 text (the E2E exhaustion spec matches it); several: "your characters' look".
- * Shown with an unverified scene (S-08) and, when no round produced an image, as the `no_matching_result` error.
+ * The `no_matching_result` error; the generator adds its own hint about saving one of the attempts (S-08 Phase 5).
  */
 export function noMatchingResultMessage(characterCount: number): string {
   const look = characterCount > 1 ? "your characters' look" : "your character's look";
@@ -72,12 +81,7 @@ export function noMatchingResultMessage(characterCount: number): string {
 }
 
 export type GenerateSceneOutcome =
-  | {
-      ok: true;
-      scene: GeneratedSceneResult;
-      /** Set only for an unverified scene (`scene.verified === false`): the exhaustion message for the UI. */
-      notice?: string;
-    }
+  | { ok: true; scene: GeneratedSceneResult }
   | {
       ok: false;
       kind: GenerateSceneErrorKind;
@@ -173,6 +177,112 @@ function supabaseAttemptStore(supabase: SupabaseClient): AttemptStore {
   };
 }
 
+/** Path of an attempt's stored image: `<uid>/attempts/<request_id>/<attempt_number>.<ext>`. */
+function attemptImagePath(userId: string, requestId: string, attemptNumber: number, extension: string): string {
+  return `${userId}/attempts/${requestId}/${attemptNumber}.${extension}`;
+}
+
+/** Whether `path` lies in the user's `attempts/` folder; cleanup and save touch nothing else. */
+function isAttemptImagePath(userId: string, path: string): boolean {
+  return path.startsWith(`${userId}/attempts/`) && !path.includes("..");
+}
+
+/**
+ * Stores a judged round's image under the user's RLS session: upload, then `image_path` on the attempt row, then a
+ * signed URL. If the row update fails, the file is removed again (cleanup only finds files through `image_path`).
+ * Throws when the image is not stored; returns `null` when it is stored but signing failed.
+ */
+function supabaseAttemptImageStore(supabase: SupabaseClient, userId: string) {
+  return async ({ attemptId, requestId, attemptNumber, bytes, mediaType }: AttemptImage): Promise<string | null> => {
+    const extension = extensionForMediaType(mediaType);
+    if (!extension) {
+      throw new Error(`Unsupported attempt image media type: ${mediaType}`);
+    }
+    const imagePath = attemptImagePath(userId, requestId, attemptNumber, extension);
+    const { error: uploadError } = await supabase.storage
+      .from(IMAGES_BUCKET)
+      .upload(imagePath, bytes, { contentType: MEDIA_TYPE_BY_EXTENSION[extension] ?? mediaType });
+    if (uploadError) {
+      throw new Error(`Failed to upload attempt image: ${uploadError.message}`);
+    }
+    const { error: updateError } = await supabase
+      .from("scene_attempts")
+      .update({ image_path: imagePath })
+      .eq("id", attemptId);
+    if (updateError) {
+      await supabase.storage.from(IMAGES_BUCKET).remove([imagePath]);
+      throw new Error(`Failed to record attempt image: ${updateError.message}`);
+    }
+    const { data: signed, error: signError } = await supabase.storage
+      .from(IMAGES_BUCKET)
+      .createSignedUrl(imagePath, SIGNED_URL_TTL_SECONDS);
+    if (signError) {
+      // eslint-disable-next-line no-console -- the plan logs errors via console.error (Workers observability)
+      console.error("[scenes] Failed to sign attempt image URL", { attemptId, message: signError.message });
+      return null;
+    }
+    return signed.signedUrl;
+  };
+}
+
+/**
+ * Best effort, bounded: removes the user's attempt files older than `ATTEMPT_IMAGE_RETENTION_HOURS` (at most
+ * `ATTEMPT_IMAGE_CLEANUP_BATCH`) and clears their `image_path`. Driven by `scene_attempts.image_path` under RLS, so
+ * it only ever sees the user's own rows, and it removes only paths in the user's `attempts/` folder: a saved scene
+ * has its own copy under `scenes/`, which this never touches. Failures are logged and never thrown.
+ */
+export async function cleanupExpiredAttemptImages(
+  supabase: SupabaseClient,
+  userId: string,
+  now: Date = new Date(),
+): Promise<void> {
+  const log = (message: string, details: Record<string, unknown> = {}) => {
+    // eslint-disable-next-line no-console -- the plan logs errors via console.error (Workers observability)
+    console.error(`[scenes] ${message}`, { userId, ...details });
+  };
+  try {
+    const before = new Date(now.getTime() - ATTEMPT_IMAGE_RETENTION_HOURS * 60 * 60 * 1000);
+    const { data: rows, error: selectError } = await supabase
+      .from("scene_attempts")
+      .select("id, image_path")
+      .not("image_path", "is", null)
+      .lt("created_at", before.toISOString())
+      .order("created_at", { ascending: true })
+      .limit(ATTEMPT_IMAGE_CLEANUP_BATCH)
+      .overrideTypes<{ id: string; image_path: string }[], { merge: false }>();
+    if (selectError) {
+      log("Failed to list expired attempt images", { message: selectError.message });
+      return;
+    }
+    if (rows.length === 0) return;
+
+    const removable = rows.filter((row) => isAttemptImagePath(userId, row.image_path));
+    if (removable.length > 0) {
+      const { error: removeError } = await supabase.storage
+        .from(IMAGES_BUCKET)
+        .remove(removable.map((row) => row.image_path));
+      if (removeError) {
+        // Keep `image_path` so the next generation retries the removal.
+        log("Failed to remove expired attempt images", { message: removeError.message });
+        return;
+      }
+    }
+    // A path outside `attempts/` is never removed, only forgotten, so it is not picked up again.
+    const { error: updateError } = await supabase
+      .from("scene_attempts")
+      .update({ image_path: null })
+      .in(
+        "id",
+        rows.map((row) => row.id),
+      );
+    if (updateError) {
+      log("Failed to clear expired attempt image paths", { message: updateError.message });
+    }
+  } catch (error) {
+    log("Attempt image cleanup failed", { message: error instanceof Error ? error.message : String(error) });
+  }
+}
+
 /** A request that passed every pre-generation check, ready for `runSceneGeneration`. */
 export interface PreparedScene {
   prompt: string;
@@ -190,11 +300,16 @@ export type PrepareSceneOutcome =
  * opens the progress stream): look up every character (all must resolve), download their references, then check
  * the daily attempt budget. The loop re-checks the budget before every round, so a limit reached mid-request
  * still ends as `daily_limit`.
+ * First, best effort, the user's expired attempt files are cleaned up (`cleanupExpiredAttemptImages`).
  */
 export async function prepareSceneGeneration(
   supabase: SupabaseClient,
+  userId: string,
   input: GenerateSceneRequest,
 ): Promise<PrepareSceneOutcome> {
+  // 0. Never blocks the generation; logs its own failures.
+  await cleanupExpiredAttemptImages(supabase, userId);
+
   // 1. One lookup for every id; RLS limits it to the user's own characters, so another account's id stays unresolved.
   const { data: found, error: lookupError } = await supabase
     .from("characters")
@@ -244,14 +359,12 @@ export async function prepareSceneGeneration(
 
 /**
  * Turns a prepared request into a saved scene for the current user.
- * Order: run the judge-verified generation loop, upload the accepted image, insert the scene row, then its
- * `scene_characters` links in name order. If the scene insert fails the uploaded file is removed again; if the link
- * insert fails the scene row is deleted and then the file is removed, so a scene is never left without its
- * characters or pointing at a missing file.
- * When the attempt limit runs out after a rejected round (S-08), the last rejected image is saved the same way as an
- * unverified scene: its links carry `verified = false` for the characters the judge rejected, and the outcome
- * carries the exhaustion message as `notice`. Only when no round produced a judged image is the outcome the
- * `no_matching_result` failure.
+ * Order: run the judge-verified generation loop (which stores every judged round's image under `attempts/`), upload
+ * the accepted image to `scenes/`, insert the scene row, then its `scene_characters` links in name order. If the
+ * scene insert fails the uploaded file is removed again; if the link insert fails the scene row is deleted and then
+ * the file is removed, so a scene is never left without its characters or pointing at a missing file.
+ * When the attempt limit runs out (S-08 Phase 5) nothing is saved: the outcome is `no_matching_result`, and the user
+ * may save one of the stored attempts with `saveSceneAttempt`.
  * Aborting provider failures (including an abort of `signal`) propagate as `AiProviderError`; the caller maps them.
  */
 export async function runSceneGeneration(
@@ -294,6 +407,7 @@ export async function runSceneGeneration(
           signal,
         }),
       attempts: supabaseAttemptStore(supabase),
+      storeImage: supabaseAttemptImageStore(supabase, userId),
       now: () => new Date(),
     },
     {
@@ -306,21 +420,6 @@ export async function runSceneGeneration(
     },
   );
   if (!generation.ok) {
-    if (generation.kind === "no_matching_result" && generation.lastRejected) {
-      const { image, characters: verdicts } = generation.lastRejected;
-      const rejected = new Set(verdicts.filter((verdict) => !verdict.accepted).map((verdict) => verdict.name));
-      const saved = await saveScene(supabase, {
-        userId,
-        sceneId,
-        prompt: prepared.prompt,
-        characters,
-        image,
-        attempts: generation.attempts,
-        totalCostUsd: generation.totalCostUsd,
-        rejected,
-      });
-      return saved.ok ? { ...saved, notice: noMatchingResultMessage(characters.length) } : saved;
-    }
     return {
       ok: false,
       kind: generation.kind,
@@ -339,7 +438,6 @@ export async function runSceneGeneration(
     image,
     attempts,
     totalCostUsd,
-    rejected: null,
   });
 }
 
@@ -352,17 +450,15 @@ interface SaveSceneInput {
   image: { bytes: Uint8Array; mediaType: string; model: string };
   attempts: number;
   totalCostUsd: number | null;
-  /** `null` for an accepted image; for an unverified one (S-08) the names the judge rejected in it. */
-  rejected: ReadonlySet<string> | null;
 }
 
 /**
- * Uploads the image, inserts the scene row, then its links, then signs the URL (the steps after
- * the loop in `runSceneGeneration`), with the same compensating cleanup for an accepted and an unverified image.
- * Accepted links omit `verified` (column default `true`); unverified links set it on every row.
+ * Uploads the accepted image to `scenes/`, then inserts the scene row and its links and signs the URL
+ * (`insertSceneWithLinks`); the steps after the loop in `runSceneGeneration`. Accepted links omit `verified`
+ * (column default `true`).
  */
 async function saveScene(supabase: SupabaseClient, save: SaveSceneInput): Promise<GenerateSceneOutcome> {
-  const { userId, sceneId, characters, image, attempts, totalCostUsd, rejected } = save;
+  const { userId, sceneId, characters, image, attempts, totalCostUsd } = save;
 
   // 4. The loop only accepts types the bucket takes.
   const extension = extensionForMediaType(image.mediaType);
@@ -386,19 +482,63 @@ async function saveScene(supabase: SupabaseClient, save: SaveSceneInput): Promis
     return { ok: false, kind: "upload_failed", message: uploadError.message, attempts, totalCostUsd };
   }
 
-  // 6. Then the scene row; on failure remove the file again.
+  const inserted = await insertSceneWithLinks(supabase, {
+    sceneId,
+    prompt: save.prompt,
+    imagePath,
+    model: image.model,
+    totalCostUsd,
+    characters,
+    rejected: null,
+  });
+  if (!inserted.ok) {
+    return { ok: false, kind: "db_failed", message: inserted.message, attempts, totalCostUsd };
+  }
+  return { ok: true, scene: inserted.scene };
+}
+
+interface InsertSceneInput {
+  sceneId: string;
+  prompt: string;
+  /** The scene's file, already in place under `<uid>/scenes/`. */
+  imagePath: string;
+  model: string;
+  totalCostUsd: number | null;
+  /** The scene's characters in name (= link `position`) order. */
+  characters: CharacterLookupRow[];
+  /** `null` for an accepted image; for a saved rejected attempt (S-08) the names the judge rejected in it. */
+  rejected: ReadonlySet<string> | null;
+}
+
+type InsertSceneResult =
+  | { ok: true; scene: GeneratedSceneResult }
+  /** `duplicate`: a scene with this id exists already; its file is left alone, since that scene uses it. */
+  | { ok: false; duplicate: boolean; message: string };
+
+/**
+ * Inserts the scene row (its file is already in place), then its links, then signs the URL. If the row insert
+ * fails the file is removed again (unless the id was taken: the existing scene owns that file); if the link insert
+ * fails the row is deleted and then the file removed. Unverified links set `verified` on every row.
+ */
+async function insertSceneWithLinks(supabase: SupabaseClient, save: InsertSceneInput): Promise<InsertSceneResult> {
+  const { sceneId, imagePath, characters, rejected } = save;
+
+  // 6. The scene row; on failure remove the file again.
   const { data: row, error: insertError } = await supabase
     .from("scenes")
     .insert({
       id: sceneId,
       prompt: save.prompt,
       image_path: imagePath,
-      model: image.model,
-      cost_usd: totalCostUsd,
+      model: save.model,
+      cost_usd: save.totalCostUsd,
     })
     .select("id, prompt, created_at")
     .single<SceneRow>();
   if (insertError) {
+    if (insertError.code === "23505") {
+      return { ok: false, duplicate: true, message: insertError.message };
+    }
     const { error: removeError } = await supabase.storage.from(IMAGES_BUCKET).remove([imagePath]);
     if (removeError) {
       // eslint-disable-next-line no-console -- the plan logs errors via console.error (Workers observability)
@@ -409,7 +549,7 @@ async function saveScene(supabase: SupabaseClient, save: SaveSceneInput): Promis
         message: removeError.message,
       });
     }
-    return { ok: false, kind: "db_failed", message: insertError.message, attempts, totalCostUsd };
+    return { ok: false, duplicate: false, message: insertError.message };
   }
 
   // 7. Then the links, in name order; there is no transaction, so on failure delete the scene row, then the file.
@@ -423,7 +563,7 @@ async function saveScene(supabase: SupabaseClient, save: SaveSceneInput): Promis
   );
   if (linkError) {
     await removeUnlinkedScene(supabase, sceneId, imagePath, linkError.message);
-    return { ok: false, kind: "db_failed", message: linkError.message, attempts, totalCostUsd };
+    return { ok: false, duplicate: false, message: linkError.message };
   }
 
   // 8. Signed URL; a signing failure does not undo the saved scene.
@@ -451,6 +591,157 @@ async function saveScene(supabase: SupabaseClient, save: SaveSceneInput): Promis
       failedCharacters: failedCharacters.map((linked) => linked.name),
     },
   };
+}
+
+export const saveSceneAttemptSchema = generateSceneSchema;
+
+export type SaveSceneAttemptRequest = GenerateSceneRequest;
+
+export type SaveSceneAttemptErrorKind =
+  "attempt_not_found" | "already_saved" | "attempt_expired" | "invalid_request" | "upload_failed" | "db_failed";
+
+export type SaveSceneAttemptOutcome =
+  { ok: true; scene: GeneratedSceneResult } | { ok: false; kind: SaveSceneAttemptErrorKind; message: string };
+
+interface AttemptSaveRow {
+  id: string;
+  request_id: string;
+  status: string;
+  generator_model: string;
+  image_path: string | null;
+  character_results: CharacterVerdict[] | null;
+}
+
+/** The HTTP-ish status code of a Storage error (`"404"`, `"409"`, …), when the API reported one. */
+function storageStatusCode(error: unknown): string | null {
+  if (error && typeof error === "object" && "statusCode" in error && typeof error.statusCode === "string") {
+    return error.statusCode;
+  }
+  return null;
+}
+
+/**
+ * Turns one of the user's stored, rejected attempts into a gallery scene marked "Not verified" (S-08 Phase 5).
+ * Order: load the attempt under RLS -> it must be `rejected` (an `accepted` one is already saved) -> no scene with
+ * the attempt's id yet (the scene id is the attempt id, which makes a repeated save a 409) -> its file is still
+ * there -> the characters resolve under RLS and their names equal the attempt's `character_results` names -> copy
+ * the file to `<uid>/scenes/<attempt_id>.<ext>` -> scene row and links (`verified` per character from
+ * `character_results`, positions in name order) -> signed URL. The attempt file itself is left for the cleanup.
+ * `cost_usd` is the request's total over all its attempts, as for an accepted scene.
+ */
+export async function saveSceneAttempt(
+  supabase: SupabaseClient,
+  userId: string,
+  attemptId: string,
+  input: SaveSceneAttemptRequest,
+): Promise<SaveSceneAttemptOutcome> {
+  // 1. The attempt, under RLS: another account's attempt is simply not found.
+  const { data: attempt, error: attemptError } = await supabase
+    .from("scene_attempts")
+    .select("id, request_id, status, generator_model, image_path, character_results")
+    .eq("id", attemptId)
+    .maybeSingle<AttemptSaveRow>();
+  if (attemptError) {
+    return { ok: false, kind: "db_failed", message: attemptError.message };
+  }
+  if (!attempt) {
+    return { ok: false, kind: "attempt_not_found", message: "Attempt not found" };
+  }
+  if (attempt.status === "accepted") {
+    return { ok: false, kind: "already_saved", message: "An accepted attempt is saved automatically" };
+  }
+  if (attempt.status !== "rejected") {
+    // A failed or unfinished round has no judged image to save.
+    return { ok: false, kind: "attempt_not_found", message: `Attempt has no judged image (${attempt.status})` };
+  }
+
+  // 2. Already saved: the scene id is the attempt id.
+  const { data: existing, error: existingError } = await supabase
+    .from("scenes")
+    .select("id")
+    .eq("id", attempt.id)
+    .maybeSingle<{ id: string }>();
+  if (existingError) {
+    return { ok: false, kind: "db_failed", message: existingError.message };
+  }
+  if (existing) {
+    return { ok: false, kind: "already_saved", message: "Attempt is already saved" };
+  }
+
+  // 3. The stored file; it is gone after the cleanup (or was never stored).
+  const sourcePath = attempt.image_path;
+  const extension = sourcePath?.split(".").pop()?.toLowerCase() ?? "";
+  if (!sourcePath || !isAttemptImagePath(userId, sourcePath) || !(extension in MEDIA_TYPE_BY_EXTENSION)) {
+    return { ok: false, kind: "attempt_expired", message: "Attempt image is no longer stored" };
+  }
+
+  // 4. The characters the client generated with: all must resolve, with the names the judge saw.
+  const { data: found, error: lookupError } = await supabase
+    .from("characters")
+    .select("id, name, image_path")
+    .in("id", input.characterIds)
+    .overrideTypes<CharacterLookupRow[], { merge: false }>();
+  if (lookupError) {
+    return { ok: false, kind: "db_failed", message: lookupError.message };
+  }
+  const verdicts = attempt.character_results ?? [];
+  const characters = [...found].sort((a, b) => compareNames(a.name, b.name));
+  const judgedNames = verdicts.map((verdict) => verdict.name).sort(compareNames);
+  const sameNames =
+    found.length === input.characterIds.length &&
+    characters.length === judgedNames.length &&
+    characters.every((character, index) => character.name === judgedNames[index]);
+  if (!sameNames) {
+    return { ok: false, kind: "invalid_request", message: "The characters do not match this attempt" };
+  }
+  const rejected = new Set(verdicts.filter((verdict) => !verdict.accepted).map((verdict) => verdict.name));
+
+  // 5. The request's total cost, as `scenes.cost_usd` records for an accepted scene; unknown on failure.
+  let totalCostUsd: number | null = null;
+  const { data: costs, error: costError } = await supabase
+    .from("scene_attempts")
+    .select("cost_usd")
+    .eq("request_id", attempt.request_id)
+    .overrideTypes<{ cost_usd: number | string | null }[], { merge: false }>();
+  if (costError) {
+    // eslint-disable-next-line no-console -- the plan logs errors via console.error (Workers observability)
+    console.error("[scenes] Failed to sum the attempt request's cost", { attemptId, message: costError.message });
+  } else {
+    const known = costs.map((row) => row.cost_usd).filter((cost) => cost !== null);
+    totalCostUsd = known.length === 0 ? null : known.reduce<number>((total, cost) => total + Number(cost), 0);
+  }
+
+  // 6. Copy, never move: the scene gets its own file under `scenes/`, out of the cleanup's reach.
+  const imagePath = `${userId}/scenes/${attempt.id}.${extension}`;
+  const { error: copyError } = await supabase.storage.from(IMAGES_BUCKET).copy(sourcePath, imagePath);
+  if (copyError) {
+    const status = storageStatusCode(copyError);
+    if (status === "404") {
+      return { ok: false, kind: "attempt_expired", message: copyError.message };
+    }
+    if (status === "409") {
+      // A concurrent save of the same attempt placed the file first; it belongs to that save.
+      return { ok: false, kind: "already_saved", message: copyError.message };
+    }
+    return { ok: false, kind: "upload_failed", message: copyError.message };
+  }
+
+  // 7. Row, links and signed URL, with the same compensating cleanup as a generated scene.
+  const inserted = await insertSceneWithLinks(supabase, {
+    sceneId: attempt.id,
+    prompt: input.scenePrompt,
+    imagePath,
+    model: attempt.generator_model,
+    totalCostUsd,
+    characters,
+    rejected,
+  });
+  if (!inserted.ok) {
+    return inserted.duplicate
+      ? { ok: false, kind: "already_saved", message: inserted.message }
+      : { ok: false, kind: "db_failed", message: inserted.message };
+  }
+  return { ok: true, scene: inserted.scene };
 }
 
 /**

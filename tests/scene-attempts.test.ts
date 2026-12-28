@@ -8,6 +8,7 @@ import { AiProviderError, type AiErrorKind } from "../src/lib/services/ai/openro
 import {
   runVerifiedGeneration,
   type AttemptFinish,
+  type AttemptImage,
   type AttemptStore,
   type RoundEvent,
   type VerifiedGenerationDeps,
@@ -69,15 +70,19 @@ function setup({
   initialCount = 0,
   startFails = false,
   finishFails = false,
+  storeFails = false,
 }: {
   generate?: GenerateStep[];
   judge?: JudgeStep[];
   initialCount?: number;
   startFails?: boolean;
   finishFails?: boolean;
+  /** `storeImage` rejects for every round. */
+  storeFails?: boolean;
 }) {
   const rows: AttemptRow[] = [];
   const countCalls: Date[] = [];
+  const stored: AttemptImage[] = [];
 
   const generateMock = vi.fn<VerifiedGenerationDeps["generate"]>(() => {
     const step = generate.shift();
@@ -110,13 +115,21 @@ function setup({
     return Promise.resolve();
   });
 
+  // The stored image's URL names the attempt, so a test can tell which round's image it got.
+  const storeImage = vi.fn<NonNullable<VerifiedGenerationDeps["storeImage"]>>((attemptImage) => {
+    if (storeFails) return Promise.reject(new Error("upload failed"));
+    stored.push(attemptImage);
+    return Promise.resolve(`https://images.test/${attemptImage.attemptId}`);
+  });
+
   const deps: VerifiedGenerationDeps = {
     generate: generateMock,
     judge: judgeMock,
     attempts: { countSince, start, finish },
+    storeImage,
     now: () => NOW,
   };
-  return { deps, rows, countCalls, generateMock, judgeMock, countSince, start };
+  return { deps, rows, countCalls, generateMock, judgeMock, countSince, start, storeImage, stored };
 }
 
 afterEach(() => {
@@ -196,36 +209,92 @@ describe("runVerifiedGeneration", () => {
     expect(rows.map((row) => row.status)).toEqual(["rejected", "rejected", "rejected"]);
   });
 
-  it("keeps the image and verdicts of the last rejected round as lastRejected", async () => {
-    const { deps } = setup({
+  // S-08 Phase 5: every judged round's image is stored; exhaustion carries no image (nothing is auto-saved).
+  it("stores the image of every judged round, rejected or accepted, with its attempt", async () => {
+    const { deps, stored } = setup({
       generate: [
         { image: { bytes: new Uint8Array([1]) } },
-        { image: { bytes: new Uint8Array([2]) } },
-        { image: { bytes: new Uint8Array([3]), mediaType: "image/webp", model: "test/round-3" } },
+        { image: { bytes: new Uint8Array([2]), mediaType: "image/webp" } },
       ],
-      judge: [{ accept: false }, { accept: false }, { accept: false, mismatch: "hair" }],
-    });
-
-    const result = await runVerifiedGeneration(deps, INPUT);
-
-    expect(result).toMatchObject({ ok: false, kind: "no_matching_result" });
-    expect(!result.ok && result.lastRejected).toEqual({
-      image: { bytes: new Uint8Array([3]), mediaType: "image/webp", model: "test/round-3" },
-      characters: [{ name: "Ala", accepted: false, reasons: ["hair: hair evidence"] }],
-    });
-  });
-
-  it("returns no lastRejected when a later round is accepted", async () => {
-    const { deps } = setup({
-      generate: [{ image: { bytes: new Uint8Array([1]) } }, { image: { bytes: new Uint8Array([2]) } }],
       judge: [{ accept: false }, { accept: true }],
     });
 
     const result = await runVerifiedGeneration(deps, INPUT);
 
     expect(result).toMatchObject({ ok: true, attempts: 2 });
-    expect(result).not.toHaveProperty("lastRejected");
     expect(result.ok && result.image.bytes).toEqual(new Uint8Array([2]));
+    expect(stored).toEqual([
+      {
+        attemptId: "attempt-1",
+        requestId: INPUT.requestId,
+        attemptNumber: 1,
+        bytes: new Uint8Array([1]),
+        mediaType: "image/png",
+      },
+      {
+        attemptId: "attempt-2",
+        requestId: INPUT.requestId,
+        attemptNumber: 2,
+        bytes: new Uint8Array([2]),
+        mediaType: "image/webp",
+      },
+    ]);
+  });
+
+  it("returns no_matching_result without any image after 3 rejects, each round's image stored", async () => {
+    const { deps, stored } = setup({
+      generate: [{ image: {} }, { image: {} }, { image: {} }],
+      judge: [{ accept: false }, { accept: false }, { accept: false }],
+    });
+
+    const result = await runVerifiedGeneration(deps, INPUT);
+
+    expect(result).toEqual({
+      ok: false,
+      kind: "no_matching_result",
+      attempts: 3,
+      totalCostUsd: expect.any(Number) as unknown,
+      failedCharacters: ["Ala"],
+    });
+    expect(stored.map((image) => image.attemptNumber)).toEqual([1, 2, 3]);
+  });
+
+  it("does not store the image of a round that failed (unsupported type, judge error)", async () => {
+    const { deps, storeImage } = setup({
+      generate: [{ image: { mediaType: "image/gif" } }, { image: {} }, { image: {} }],
+      judge: [{ error: "bad_response" }, { accept: true }],
+    });
+
+    const result = await runVerifiedGeneration(deps, INPUT);
+
+    expect(result).toMatchObject({ ok: true, attempts: 3 });
+    expect(storeImage).toHaveBeenCalledTimes(1);
+    expect(storeImage).toHaveBeenCalledWith(expect.objectContaining({ attemptNumber: 3 }));
+  });
+
+  it("keeps the round's outcome when storing its image fails, and logs it", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const events: RoundEvent[] = [];
+    const { deps, rows } = setup({
+      generate: [{ image: {} }, { image: {} }],
+      judge: [{ accept: false }, { accept: true }],
+      storeFails: true,
+    });
+
+    const result = await runVerifiedGeneration(deps, { ...INPUT, onRound: (event) => events.push(event) });
+
+    expect(result).toMatchObject({ ok: true, attempts: 2 });
+    expect(rows.map((row) => row.status)).toEqual(["rejected", "accepted"]);
+    expect(
+      events.filter((event) => event.type === "round_result").map((event) => [event.status, event.imageUrl]),
+    ).toEqual([
+      ["rejected", null],
+      ["accepted", null],
+    ]);
+    expect(consoleError).toHaveBeenCalledWith(
+      "[scenes] Failed to store attempt image",
+      expect.objectContaining({ attemptId: "attempt-1", message: "upload failed" }),
+    );
   });
 
   it("uses attempt 1 for a generator timeout, then accepts on round 2", async () => {
@@ -307,14 +376,12 @@ describe("runVerifiedGeneration", () => {
     const result = await runVerifiedGeneration(deps, INPUT);
 
     expect(result).toMatchObject({ ok: false, kind: "unsupported_image", attempts: 3 });
-    // No round produced a judged image, so there is nothing to save as an unverified scene.
-    expect(result).not.toHaveProperty("lastRejected");
     expect(rows.map((row) => row.finish?.errorKind)).toEqual(["upstream", "unsupported_image", "unsupported_image"]);
     expect(judgeMock).not.toHaveBeenCalled();
   });
 
   it("prefers no_matching_result over later provider failures when any round was rejected", async () => {
-    const { deps } = setup({
+    const { deps, stored } = setup({
       generate: [{ image: { bytes: new Uint8Array([7]) } }, { error: "timeout" }, { error: "upstream" }],
       judge: [{ accept: false }],
     });
@@ -322,11 +389,8 @@ describe("runVerifiedGeneration", () => {
     const result = await runVerifiedGeneration(deps, INPUT);
 
     expect(result).toMatchObject({ ok: false, kind: "no_matching_result", attempts: 3, failedCharacters: ["Ala"] });
-    // The rejected round-1 image is kept although rounds 2 and 3 failed.
-    expect(!result.ok && result.lastRejected).toEqual({
-      image: { bytes: new Uint8Array([7]), mediaType: "image/png", model: "test/generator" },
-      characters: [{ name: "Ala", accepted: false, reasons: ["outfit: outfit evidence"] }],
-    });
+    // The rejected round-1 image stays stored (and savable) although rounds 2 and 3 failed.
+    expect(stored.map((image) => image.bytes)).toEqual([new Uint8Array([7])]);
   });
 
   it("returns daily_limit with zero generate calls when the count is already at the limit", async () => {
@@ -350,8 +414,6 @@ describe("runVerifiedGeneration", () => {
     const result = await runVerifiedGeneration(deps, INPUT);
 
     expect(result).toMatchObject({ ok: false, kind: "daily_limit", attempts: 1 });
-    // Only exhaustion saves the rejected image; a daily-limit stop does not.
-    expect(result).not.toHaveProperty("lastRejected");
     expect(result.totalCostUsd).toBeCloseTo(0.05);
     expect(rows.map((row) => row.status)).toEqual(["rejected"]);
     expect(generateMock).toHaveBeenCalledTimes(1);
@@ -491,11 +553,6 @@ describe("runVerifiedGeneration with several characters", () => {
     const result = await runVerifiedGeneration(deps, TWO);
 
     expect(result).toMatchObject({ ok: false, kind: "no_matching_result", attempts: 3, failedCharacters: ["Bob"] });
-    // Round 2 is the last rejected one: its verdicts for every character come with its image.
-    expect(!result.ok && result.lastRejected?.characters).toEqual([
-      { name: "Ala", accepted: true, reasons: [] },
-      { name: "Bob", accepted: false, reasons: ["outfit: outfit evidence"] },
-    ]);
   });
 
   it("makes proportions critical: a proportions mismatch alone rejects that character", async () => {
@@ -568,23 +625,35 @@ describe("runVerifiedGeneration onRound", () => {
       {
         type: "round_result",
         attempt: 1,
+        attemptId: "attempt-1",
         status: "rejected",
         characters: [
           { name: "Ala", accepted: true, reasons: [] },
           { name: "Bob", accepted: false, reasons: ["outfit: outfit evidence"] },
         ],
+        imageUrl: "https://images.test/attempt-1",
       },
       { type: "round_started", attempt: 2 },
-      { type: "round_result", attempt: 2, status: "failed", characters: [], errorKind: "timeout" },
+      {
+        type: "round_result",
+        attempt: 2,
+        attemptId: "attempt-2",
+        status: "failed",
+        characters: [],
+        imageUrl: null,
+        errorKind: "timeout",
+      },
       { type: "round_started", attempt: 3 },
       {
         type: "round_result",
         attempt: 3,
+        attemptId: "attempt-3",
         status: "accepted",
         characters: [
           { name: "Ala", accepted: true, reasons: [] },
           { name: "Bob", accepted: true, reasons: [] },
         ],
+        imageUrl: "https://images.test/attempt-3",
       },
     ]);
   });
@@ -600,7 +669,15 @@ describe("runVerifiedGeneration onRound", () => {
 
     expect(events.slice(0, 2)).toEqual([
       { type: "round_started", attempt: 1 },
-      { type: "round_result", attempt: 1, status: "failed", characters: [], errorKind: "unsupported_image" },
+      {
+        type: "round_result",
+        attempt: 1,
+        attemptId: "attempt-1",
+        status: "failed",
+        characters: [],
+        imageUrl: null,
+        errorKind: "unsupported_image",
+      },
     ]);
   });
 

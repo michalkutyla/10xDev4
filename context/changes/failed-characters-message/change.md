@@ -24,3 +24,8 @@ Roadmap S-08 (FR-011), extended by the human on 2026-12-27 with parked idea 2: g
     - round 2 was accepted at +61.8 s;
     - `done` carried `verified: true`.
   - 3.5 was checked at the event level only. The rendering of ✓/✗ is covered by E2E, but nobody has eyeballed it yet. Cost was about $0.085.
+- Phase 5 notes:
+  - After the user deletes a saved scene, its attempt can be saved again, until cleanup removes the attempt file after 24 h.
+  - Cleanup is awaited before the stream opens: at most 50 files, best effort.
+  - A forged `image_path` outside `<uid>/attempts/` is cleared but never removed.
+  - Failed or pending attempts return 404 on save.

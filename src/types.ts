@@ -85,7 +85,7 @@ export interface CharacterDetail {
 
 // --- Scenes (S-02) ---
 
-/** A freshly generated and saved scene, as returned by `POST /api/scenes`. */
+/** A freshly saved scene, as returned by `POST /api/scenes` and `POST /api/scenes/attempts/[id]/save`. */
 export interface GeneratedSceneResult {
   id: string;
   /** The scene's character names, in link `position` order. */
@@ -95,7 +95,7 @@ export interface GeneratedSceneResult {
   imageUrl: string | null;
   /** ISO 8601 timestamp. */
   createdAt: string;
-  /** `false` when the attempt limit ran out and the last rejected image was saved instead (S-08). */
+  /** `false` for a rejected attempt the user saved to the gallery (S-08). */
   verified: boolean;
   /** Characters the judge rejected in the saved image, in link `position` order; `[]` when verified. */
   failedCharacters: string[];
@@ -118,18 +118,16 @@ export type SceneStreamEvent =
   | {
       type: "round_result";
       attempt: number;
+      /** The round's attempt id; a rejected attempt is saved with `POST /api/scenes/attempts/<attemptId>/save`. */
+      attemptId: string;
       status: "accepted" | "rejected" | "failed";
       /** Every character's verdict; on a failed round only the judges that finished (possibly none). */
       characters: SceneRoundCharacter[];
+      /** Signed URL of the round's stored image; `null` for a failed round or when storing it failed. */
+      imageUrl: string | null;
       errorKind?: string;
     }
-  | {
-      type: "done";
-      ok: true;
-      scene: GeneratedSceneResult;
-      /** Set only for an unverified scene: the exhaustion message. */
-      notice?: string;
-    }
+  | { type: "done"; ok: true; scene: GeneratedSceneResult }
   | { type: "done"; ok: false; error: { kind: string; message: string } };
 
 /** One card of the scene gallery (`/gallery`), with a short-lived signed URL for the scene image. */

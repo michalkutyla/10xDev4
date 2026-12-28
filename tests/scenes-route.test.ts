@@ -5,13 +5,14 @@
 // S-08 (context/changes/failed-characters-message/plan.md, Phase 2): refusals before any paid call stay JSON with
 // their status; everything after them is a 200 NDJSON stream whose single, last `done` event is the result. The
 // assertions below keep their meaning; only the envelope moved from the JSON body to `done`.
+// S-08 Phase 5: every judged round's image is stored under `<uid>/attempts/` and reported in `round_result`;
+// exhaustion saves nothing again (`no_matching_result`, word for word). Saving an attempt: scene-attempt-save.test.ts.
 
-import type { User } from "@supabase/supabase-js";
-import type { APIContext } from "astro";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DAILY_ATTEMPT_LIMIT, DAILY_ATTEMPT_WINDOW_HOURS, MAX_ATTEMPTS_PER_SCENE } from "../src/lib/scenes-constants";
 import { MAX_SCENE_CHARACTERS } from "../src/lib/services/ai/imageGenerator";
+import { ATTEMPT_IMAGE_CLEANUP_BATCH, ATTEMPT_IMAGE_RETENTION_HOURS } from "../src/lib/services/scenes";
 import type { GeneratedSceneResult, SceneStreamEvent } from "../src/types";
 import {
   type Account,
@@ -20,11 +21,12 @@ import {
   createAccount,
   createCharacter,
   type DoneEvent,
+  fileExists,
   listAttempts,
   listSceneFiles,
-  readRouteResponse,
   type RouteResult,
   seedAttempts,
+  seedStoredAttempt,
   stubOpenRouter,
 } from "./support/route-harness";
 
@@ -43,7 +45,7 @@ function expectDone(result: RouteResult): DoneEvent {
   return result.done;
 }
 
-/** A successful `done`: the saved scene, plus the notice of an unverified one. */
+/** A successful `done`: the saved (accepted) scene. */
 function expectScene(result: RouteResult): { scene: GeneratedSceneResult; done: DoneEvent & { ok: true } } {
   const done = expectDone(result);
   if (!done.ok) throw new Error(`Expected a scene, got ${JSON.stringify(done.error)}`);
@@ -108,13 +110,16 @@ describe("POST /api/scenes (route integration)", () => {
     });
 
     const { scene, done } = expectScene(result);
+    const attemptRows = await listAttempts(account);
     expect(result.events).toEqual([
       { type: "round_started", attempt: 1, maxAttempts: MAX_ATTEMPTS_PER_SCENE },
       {
         type: "round_result",
         attempt: 1,
+        attemptId: attemptRows[0]?.id,
         status: "accepted",
         characters: [{ name: CHARACTER_NAME, accepted: true, reasons: [] }],
+        imageUrl: expect.any(String) as unknown,
       },
       done,
     ]);
@@ -122,7 +127,6 @@ describe("POST /api/scenes (route integration)", () => {
     expect(scene.imageUrl).toEqual(expect.any(String));
     expect(scene.characterNames).toEqual([CHARACTER_NAME]);
     expect(scene).toMatchObject({ verified: true, failedCharacters: [] });
-    expect(done).not.toHaveProperty("notice");
     expect(await countScenes(account)).toBe(1);
     const { data: links, error: linksError } = await account.client
       .from("scene_characters")
@@ -136,6 +140,9 @@ describe("POST /api/scenes (route integration)", () => {
     expect((await listAttempts(account))[0]?.character_results).toEqual([
       { name: CHARACTER_NAME, accepted: true, reasons: [] },
     ]);
+    // S-08 Phase 5: the accepted round's image is also stored as an attempt; the scene has its own file.
+    expect(attemptRows[0]?.image_path).toBe(`${account.id}/attempts/${scene.id}/1.png`);
+    expect(await fileExists(account, `${account.id}/attempts/${scene.id}/1.png`)).toBe(true);
   });
 
   it("rejects an anonymous request with 401 and makes no provider call", async () => {
@@ -222,9 +229,7 @@ describe("POST /api/scenes (route integration)", () => {
 
       const result = await generateSceneFor(account, characterId);
 
-      // S-08 changes the outcome deliberately (context/changes/failed-characters-message/plan.md, Phase 1): the
-      // last rejected image is saved as an unverified scene. The cap itself is what this test guards.
-      expect(expectScene(result).scene).toMatchObject({ verified: false });
+      expect(expectStreamError(result)).toMatchObject({ kind: "no_matching_result" });
       expect(eventTrail(result.events)).toEqual(everyRound("rejected"));
       expect(calls).toEqual({ generateCalls: MAX_ATTEMPTS_PER_SCENE, judgeCalls: MAX_ATTEMPTS_PER_SCENE });
     });
@@ -242,8 +247,10 @@ describe("POST /api/scenes (route integration)", () => {
         Array.from({ length: MAX_ATTEMPTS_PER_SCENE }, (_, index) => ({
           type: "round_result",
           attempt: index + 1,
+          attemptId: expect.any(String) as unknown,
           status: "failed",
           characters: [],
+          imageUrl: null,
           errorKind: "upstream",
         })),
       );
@@ -267,92 +274,158 @@ describe("POST /api/scenes (route integration)", () => {
     });
   });
 
-  // #2, reworked by S-08 (context/changes/failed-characters-message/plan.md, Phase 1): exhaustion used to leak
-  // nothing; now the last rejected image is saved as a scene marked unverified, so the user sees it labelled.
-  // What must still hold: it is never presented as verified, and exactly one row, one file and its links are saved.
+  // #2, reworked twice by S-08 (context/changes/failed-characters-message/plan.md): Phase 1 auto-saved the last
+  // rejected image; Phase 5 reverts that. Exhaustion saves no scene and ends with the word-for-word message, while
+  // every judged round's image is stored (and reported) so the user can choose to save one.
   describe("exhaustion (all candidates rejected)", () => {
-    it("saves the last rejected image as an unverified scene with the exhaustion notice", async () => {
+    it("saves no scene, keeps the message word for word and stores every round's image", async () => {
       const { account, characterId } = await accountWithCharacter("exhausted");
       stubOpenRouter({ generate: "image", judge: "reject" });
 
       const result = await generateSceneFor(account, characterId);
 
-      const { scene, done } = expectScene(result);
-      expect(done).not.toHaveProperty("error");
-      expect(done.notice).toBe(EXHAUSTED_ONE);
-      expect(eventTrail(result.events)).toEqual(everyRound("rejected"));
-      for (const event of result.events.filter((line) => line.type === "round_result")) {
-        expect(event.characters).toEqual([
-          { name: CHARACTER_NAME, accepted: false, reasons: ["outfit: different outfit"] },
-        ]);
-      }
-      expect(scene).toMatchObject({
-        characterNames: [CHARACTER_NAME],
-        verified: false,
-        failedCharacters: [CHARACTER_NAME],
-        imageUrl: expect.any(String) as unknown,
+      expect(expectDone(result)).toEqual({
+        type: "done",
+        ok: false,
+        error: { kind: "no_matching_result", message: EXHAUSTED_ONE },
       });
-      expect(await countScenes(account)).toBe(1);
-      expect(await listSceneFiles(account)).toEqual([`${scene.id}.png`]);
-      const { data: links, error: linksError } = await account.client
-        .from("scene_characters")
-        .select("character_id, position, verified")
-        .eq("scene_id", scene.id);
-      expect(linksError).toBeNull();
-      expect(links).toEqual([{ character_id: characterId, position: 0, verified: false }]);
-      expect(await attemptStatuses(account)).toEqual(Array(MAX_ATTEMPTS_PER_SCENE).fill("rejected"));
+      expect(eventTrail(result.events)).toEqual(everyRound("rejected"));
+      const attempts = await listAttempts(account);
+      const roundResults = result.events.filter((line) => line.type === "round_result");
+      expect(roundResults).toEqual(
+        attempts.map((attempt, index) => ({
+          type: "round_result",
+          attempt: index + 1,
+          attemptId: attempt.id,
+          status: "rejected",
+          characters: [{ name: CHARACTER_NAME, accepted: false, reasons: ["outfit: different outfit"] }],
+          imageUrl: expect.any(String) as unknown,
+        })),
+      );
+      expect(await countScenes(account)).toBe(0);
+      expect(await listSceneFiles(account)).toEqual([]);
+      expect(attempts.map((attempt) => attempt.status)).toEqual(Array(MAX_ATTEMPTS_PER_SCENE).fill("rejected"));
+      for (const attempt of attempts) {
+        expect(attempt.image_path).toBe(`${account.id}/attempts/${attempt.request_id}/${attempt.attempt_number}.png`);
+        expect(await fileExists(account, attempt.image_path ?? "")).toBe(true);
+      }
     });
 
-    it("keeps the no_matching_result message word for word when no round produced an image", async () => {
-      // The real loop reaches no_matching_result only after a rejected round (which now always carries an image),
-      // so the service outcome is replaced here to pin the route's mapping of the no-image case (formerly a 422;
-      // inside the stream since S-08 Phase 2).
-      vi.resetModules();
-      vi.doMock("../src/lib/services/scenes", async (importOriginal) => ({
-        ...(await importOriginal<typeof import("../src/lib/services/scenes")>()),
-        prepareSceneGeneration: () =>
-          Promise.resolve({
-            ok: true,
-            prepared: {
-              prompt: SCENE_PROMPT,
-              characters: [{ id: crypto.randomUUID(), name: CHARACTER_NAME, image_path: "unused.png" }],
-              sceneCharacters: [],
-            },
-          }),
-        runSceneGeneration: () =>
-          Promise.resolve({
-            ok: false,
-            kind: "no_matching_result",
-            message: "Verified generation ended with no_matching_result",
-            attempts: MAX_ATTEMPTS_PER_SCENE,
-            totalCostUsd: null,
-            failedCharacters: [],
-          }),
-      }));
+    it("keeps the round's outcome when its image upload fails, with a null image", async () => {
       vi.spyOn(console, "error").mockImplementation(() => undefined);
-      try {
-        const { POST } = await import("../src/pages/api/scenes/index");
-        const context = {
-          request: new Request("http://localhost/api/scenes", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ characterIds: [crypto.randomUUID()], scenePrompt: SCENE_PROMPT }),
-          }),
-          locals: { user: { id: crypto.randomUUID() } as User },
-          cookies: { set: () => undefined },
-        } as unknown as APIContext;
+      const { account, characterId } = await accountWithCharacter("upload-fails");
+      stubOpenRouter({
+        generate: "image",
+        judge: (call) => (call === 1 ? "reject" : "accept"),
+        failAttemptUploads: true,
+      });
 
-        const result = await readRouteResponse(await POST(context));
+      const result = await generateSceneFor(account, characterId);
 
-        expect(expectDone(result)).toEqual({
-          type: "done",
-          ok: false,
-          error: { kind: "no_matching_result", message: EXHAUSTED_ONE },
-        });
-      } finally {
-        vi.doUnmock("../src/lib/services/scenes");
-        vi.resetModules();
+      // The accepted round-2 scene is still saved (its scenes/ upload is not an attempt upload).
+      const { scene } = expectScene(result);
+      expect(eventTrail(result.events)).toEqual([
+        `started 1/${MAX_ATTEMPTS_PER_SCENE}`,
+        "result 1 rejected",
+        `started 2/${MAX_ATTEMPTS_PER_SCENE}`,
+        "result 2 accepted",
+        "done",
+      ]);
+      for (const event of result.events) {
+        if (event.type === "round_result") expect(event.imageUrl).toBeNull();
       }
+      const attempts = await listAttempts(account);
+      expect(attempts.map((attempt) => [attempt.status, attempt.image_path])).toEqual([
+        ["rejected", null],
+        ["accepted", null],
+      ]);
+      expect(await listSceneFiles(account)).toEqual([`${scene.id}.png`]);
+    });
+  });
+
+  // S-08 Phase 5: unsaved attempt files older than the retention are removed when the same user generates again.
+  describe("attempt image cleanup", () => {
+    const hoursAgo = (hours: number) => new Date(Date.now() - hours * 60 * 60 * 1000);
+
+    it("removes only the user's own attempt files older than the retention and clears their image_path", async () => {
+      const { account, characterId } = await accountWithCharacter("cleanup");
+      const expired = await seedStoredAttempt(account, { createdAt: hoursAgo(ATTEMPT_IMAGE_RETENTION_HOURS + 1) });
+      const fresh = await seedStoredAttempt(account, { createdAt: hoursAgo(ATTEMPT_IMAGE_RETENTION_HOURS - 1) });
+      const other = await createAccount("cleanup-other");
+      const othersExpired = await seedStoredAttempt(other, {
+        createdAt: hoursAgo(ATTEMPT_IMAGE_RETENTION_HOURS + 1),
+      });
+      // A saved scene from the expired attempt has its own copy under scenes/, which the cleanup never touches.
+      const scenePath = `${account.id}/scenes/${expired.id}.png`;
+      const { error: copyError } = await account.client.storage.from("images").copy(expired.imagePath, scenePath);
+      expect(copyError).toBeNull();
+      stubOpenRouter({ generate: "image", judge: "accept" });
+
+      expectScene(await generateSceneFor(account, characterId));
+
+      const byId = new Map((await listAttempts(account)).map((attempt) => [attempt.id, attempt]));
+      expect(byId.get(expired.id)?.image_path).toBeNull();
+      expect(await fileExists(account, expired.imagePath)).toBe(false);
+      expect(byId.get(fresh.id)?.image_path).toBe(fresh.imagePath);
+      expect(await fileExists(account, fresh.imagePath)).toBe(true);
+      expect(await fileExists(account, scenePath)).toBe(true);
+      // Another account's expired file and row are untouched.
+      expect(await fileExists(other, othersExpired.imagePath)).toBe(true);
+      const { data: othersRow } = await other.client
+        .from("scene_attempts")
+        .select("image_path")
+        .eq("id", othersExpired.id)
+        .single<{ image_path: string | null }>();
+      expect(othersRow?.image_path).toBe(othersExpired.imagePath);
+    });
+
+    it("never removes a path outside the user's attempts folder, even when image_path points at it", async () => {
+      // The owner may update `image_path` (column grant); a path into scenes/ must not turn cleanup into a delete.
+      const { account, characterId } = await accountWithCharacter("cleanup-guard");
+      const scenePath = `${account.id}/scenes/${crypto.randomUUID()}.png`;
+      const { error: uploadError } = await account.client.storage
+        .from("images")
+        .upload(scenePath, new Uint8Array([137, 80, 78, 71]), { contentType: "image/png" });
+      expect(uploadError).toBeNull();
+      const forged = await seedStoredAttempt(account, {
+        createdAt: hoursAgo(ATTEMPT_IMAGE_RETENTION_HOURS + 1),
+        withFile: false,
+      });
+      const { error: updateError } = await account.client
+        .from("scene_attempts")
+        .update({ image_path: scenePath })
+        .eq("id", forged.id);
+      expect(updateError).toBeNull();
+      stubOpenRouter({ generate: "image", judge: "accept" });
+
+      expectScene(await generateSceneFor(account, characterId));
+
+      expect(await fileExists(account, scenePath)).toBe(true);
+      const row = (await listAttempts(account)).find((attempt) => attempt.id === forged.id);
+      expect(row?.image_path).toBeNull();
+    });
+
+    it("removes at most one batch per generation", async () => {
+      const { account, characterId } = await accountWithCharacter("cleanup-batch");
+      const requestId = crypto.randomUUID();
+      const old = hoursAgo(ATTEMPT_IMAGE_RETENTION_HOURS + 2);
+      for (let attemptNumber = 1; attemptNumber <= ATTEMPT_IMAGE_CLEANUP_BATCH + 1; attemptNumber++) {
+        await seedStoredAttempt(account, { createdAt: old, requestId, attemptNumber, withFile: attemptNumber <= 2 });
+      }
+      // Rows without a file still need their image_path cleared; give them one that points nowhere.
+      const { error: updateError } = await account.client
+        .from("scene_attempts")
+        .update({ image_path: `${account.id}/attempts/${requestId}/missing.png` })
+        .eq("request_id", requestId)
+        .is("image_path", null);
+      expect(updateError).toBeNull();
+      stubOpenRouter({ generate: "image", judge: "accept" });
+
+      expectScene(await generateSceneFor(account, characterId));
+
+      const seeded = (await listAttempts(account)).filter((attempt) => attempt.request_id === requestId);
+      expect(seeded.filter((attempt) => attempt.image_path === null)).toHaveLength(ATTEMPT_IMAGE_CLEANUP_BATCH);
+      expect(seeded.filter((attempt) => attempt.image_path !== null)).toHaveLength(1);
     });
   });
 
@@ -445,9 +518,9 @@ describe("POST /api/scenes (route integration)", () => {
       ]);
     });
 
-    // S-08 (context/changes/failed-characters-message/plan.md, Phase 1): this used to end in 422 with no scene;
-    // the last rejected image is now saved, and only the rejected character's link is unverified.
-    it("saves an unverified scene after the cap when one character is rejected every round", async () => {
+    // S-08 (context/changes/failed-characters-message/plan.md): Phase 1 auto-saved this as an unverified scene; since
+    // Phase 5 it saves nothing again, and each round still reports every character's verdict.
+    it("saves no scene after the cap when one character is rejected every round", async () => {
       const account = await createAccount("multi-one-rejected");
       const ala = await createCharacter(account, "Ala");
       const bob = await createCharacter(account, "Bob");
@@ -461,8 +534,7 @@ describe("POST /api/scenes (route integration)", () => {
         scenePrompt: SCENE_PROMPT,
       });
 
-      const { scene, done } = expectScene(result);
-      expect(done.notice).toBe(EXHAUSTED_SEVERAL);
+      expect(expectStreamError(result)).toEqual({ kind: "no_matching_result", message: EXHAUSTED_SEVERAL });
       expect(eventTrail(result.events)).toEqual(everyRound("rejected"));
       // Each round reports every character's verdict, with the failed feature and its evidence.
       for (const event of result.events.filter((line) => line.type === "round_result")) {
@@ -471,20 +543,9 @@ describe("POST /api/scenes (route integration)", () => {
           { name: "Bob", accepted: false, reasons: ["outfit: different outfit"] },
         ]);
       }
-      expect(scene).toMatchObject({ characterNames: ["Ala", "Bob"], verified: false, failedCharacters: ["Bob"] });
       expect(calls).toEqual({ generateCalls: MAX_ATTEMPTS_PER_SCENE, judgeCalls: 2 * MAX_ATTEMPTS_PER_SCENE });
-      expect(await countScenes(account)).toBe(1);
-      expect(await listSceneFiles(account)).toEqual([`${scene.id}.png`]);
-      const { data: links, error: linksError } = await account.client
-        .from("scene_characters")
-        .select("character_id, position, verified")
-        .eq("scene_id", scene.id)
-        .order("position", { ascending: true });
-      expect(linksError).toBeNull();
-      expect(links).toEqual([
-        { character_id: ala.id, position: 0, verified: true },
-        { character_id: bob.id, position: 1, verified: false },
-      ]);
+      expect(await countScenes(account)).toBe(0);
+      expect(await listSceneFiles(account)).toEqual([]);
       const attempts = await listAttempts(account);
       expect(attempts.map((attempt) => attempt.status)).toEqual(Array(MAX_ATTEMPTS_PER_SCENE).fill("rejected"));
       for (const attempt of attempts) {
