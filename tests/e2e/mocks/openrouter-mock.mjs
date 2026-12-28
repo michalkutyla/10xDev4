@@ -6,13 +6,17 @@
 // - POST /chat/completions (judge): every feature "match" for ACCEPT_PNG; "mismatch" on hair (a critical
 //   feature) for REJECT_PNG, so the app's verdict rule rejects it. A REJECT_PNG that names a character is
 //   rejected only by the judge call for that character (the name in the multi-character instruction); every
-//   other character's judge call accepts it.
-// - GET (any path): 200, so Playwright's webServer url check knows the mock is up.
+//   other character's judge call accepts it. A rejecting judge answer is held back for REJECT_DELAY_MS, so
+//   the generator's live round status stays on screen long enough for a browser test to see it.
+// - GET /__e2e/calls: how many generate and judge calls this mock has answered, so a spec can prove its scene
+//   went through the mock and not the real provider (a reused server can skip the prep step).
+// - GET (any other path): 200, so Playwright's webServer url check knows the mock is up.
 // - Anything else: 503.
 import { Buffer } from "node:buffer";
 import console from "node:console";
 import { createServer } from "node:http";
 import process from "node:process";
+import { setTimeout } from "node:timers";
 import { crc32 } from "node:zlib";
 
 const PORT = Number(process.env.OPENROUTER_MOCK_PORT ?? 3199);
@@ -27,6 +31,7 @@ const ACCEPT_PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOQWxCFFTEMLQkAS11GAWPVZ1cAAAAASUVORK5CYII=";
 const REJECT_PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGM4oaGBFTEMLQkAgl1GAWqNFmsAAAAASUVORK5CYII=";
+const REJECT_DELAY_MS = 500;
 const FEATURES = ["hair", "face", "eyes", "skin", "outfit", "accessories", "proportions"];
 
 /**
@@ -103,13 +108,17 @@ function judgeCandidate(body) {
   return body.messages?.[0]?.content?.[1]?.image_url?.url ?? "";
 }
 
+/** Calls answered so far, by kind; read through GET /__e2e/calls. */
+const calls = { generate: 0, judge: 0 };
+
 /**
  * @param {string} method
  * @param {string} path
  * @param {string} rawBody
- * @returns {[number, unknown]}
+ * @returns {[number, unknown, number?]} status, body and an optional delay in ms
  */
 function respond(method, path, rawBody) {
+  if (method === "GET" && path === "/__e2e/calls") return [200, { ...calls }];
   if (method === "GET") return [200, { ok: true }];
   if (method !== "POST") return [503, { error: { message: "E2E mock: unsupported method" } }];
 
@@ -129,6 +138,7 @@ function respond(method, path, rawBody) {
     const prompt = typeof body.prompt === "string" ? body.prompt : "";
     const rejectOne = REJECT_ONE_MARKER.exec(prompt)?.[1];
     const image = rejectOne ? rejectPngFor(rejectOne) : prompt.includes(REJECT_MARKER) ? REJECT_PNG : ACCEPT_PNG;
+    calls.generate += 1;
     return [
       200,
       {
@@ -145,6 +155,7 @@ function respond(method, path, rawBody) {
     const rejected = rejectedCharacter
       ? rejectedCharacter === judgedCharacter(body)
       : candidate.equals(Buffer.from(REJECT_PNG, "base64"));
+    calls.judge += 1;
     return [
       200,
       {
@@ -152,6 +163,7 @@ function respond(method, path, rawBody) {
         choices: [{ finish_reason: "stop", message: { role: "assistant", content: judgeContent(rejected) } }],
         usage: { cost: 0 },
       },
+      rejected ? REJECT_DELAY_MS : 0,
     ];
   }
 
@@ -167,9 +179,11 @@ const server = createServer((req, res) => {
   req.on("end", () => {
     const method = req.method ?? "GET";
     const path = new URL(req.url ?? "/", "http://localhost").pathname;
-    const [status, body] = respond(method, path, Buffer.concat(chunks).toString("utf8"));
+    const [status, body, delayMs = 0] = respond(method, path, Buffer.concat(chunks).toString("utf8"));
     console.log(`[openrouter-mock] ${method} ${path} -> ${String(status)}`);
-    send(res, status, body);
+    setTimeout(() => {
+      send(res, status, body);
+    }, delayMs);
   });
 });
 
