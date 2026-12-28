@@ -6,7 +6,7 @@ import { z } from "zod";
 import type { FeatureCheck, JudgeFeature, JudgeResult, Verdict } from "../../../types";
 import { AiProviderError, isRecord, openRouterRequest, toDataUrl, type ImageInput } from "./openrouter";
 
-export const JUDGE_MODEL = "anthropic/claude-haiku-4.5";
+export const JUDGE_MODEL = "anthropic/claude-sonnet-5.5";
 
 /** Judge models the spike may compare (S-06 Phase 1); production uses `JUDGE_MODEL`. */
 export const JUDGE_MODELS = ["anthropic/claude-haiku-4.5", "anthropic/claude-sonnet-5.5"] as const;
@@ -63,10 +63,18 @@ function multiCharacterInstruction({ characterName, otherCharacterCount }: Multi
       `${characterName} and ${otherCharacterCount} other character${otherCharacterCount === 1 ? "" : "s"}.`,
     `First locate the one figure in Image 2 (CANDIDATE) that is ${characterName}, i.e. the figure that best matches the character in Image 1 (REFERENCE). ` +
       "Evaluate ONLY that figure; ignore every other character in the candidate, and do not borrow features from them.",
+    "Characters may overlap: one may stand in front of another, ride on another's shoulders or back, sit on a lap, be carried or be hugged. " +
+      `A figure that is partly hidden is still present: if the parts of a figure you can see match ${characterName}, that figure is ${characterName}.`,
     `If no figure in Image 2 (CANDIDATE) matches ${characterName}, do not answer \`match\` for ${CRITICAL_FEATURES.join(", ")}: answer \`mismatch\` and say in the evidence that ${characterName} was not found.`,
+    "Where figures overlap, trace which hair, face, clothing and limbs belong to which figure. Never judge the figure by another character's body or clothes that cover or touch it.",
+    "Judge every feature only from what is actually visible on that figure. A feature hidden behind another character, or cropped out of the image, is `not_visible`, never a `mismatch`. " +
+      "If only part of a feature is visible, such as part of the outfit, answer from that part: when the visible part matches, the feature is a `match`.",
     "Decide, feature by feature, whether that figure has the same appearance as the character in Image 1 (REFERENCE).",
     `The figure must keep the apparent age and build of ${characterName} in Image 1 (REFERENCE): a child stays clearly child-sized next to the adults in the scene, ` +
       "and an adult stays adult-sized. A figure whose apparent age, size or build differs from the reference is a `mismatch` for proportions.",
+    "Judge proportions from the figure's own body (head size, limb length, torso), not from how high it is in the image: " +
+      "a child on an adult's shoulders, back or lap is higher up but no bigger, and a kneeling, sitting or crouching adult is lower but no smaller. " +
+      "If too little of the body is visible to judge its size and build, proportions are `not_visible`.",
     `A feature that matches a different character in the scene but not ${characterName} in Image 1 (REFERENCE) is a \`mismatch\`, not a \`match\`.`,
     "Footwear is part of outfit: visible shoes, boots, sneakers or slippers that differ from the reference are an outfit `mismatch`; " +
       "footwear that is hidden or cropped is not evidence either way and must not turn outfit into a `mismatch` on its own.",

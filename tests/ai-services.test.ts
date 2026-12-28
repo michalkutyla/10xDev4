@@ -307,7 +307,7 @@ describe("judgeScene", () => {
         };
       };
     };
-    expect(body.model).toBe("anthropic/claude-haiku-4.5");
+    expect(body.model).toBe("anthropic/claude-sonnet-5.5");
     expect(body.temperature).toBe(0);
 
     const content = body.messages[0]?.content ?? [];
@@ -364,6 +364,13 @@ describe("judgeScene", () => {
     expect(text).toMatch(/matches a different character in the scene but not Bob .* is a `mismatch`/);
     expect(text).toMatch(/Footwear is part of outfit/);
     expect(text).toMatch(/footwear that is hidden or cropped is not evidence/);
+    // Occlusion: a character on or behind another must not be read as missing, mismatched or resized.
+    expect(text).toContain("A figure that is partly hidden is still present");
+    expect(text).toMatch(
+      /hidden behind another character, or cropped out of the image, is `not_visible`, never a `mismatch`/,
+    );
+    expect(text).toContain("Never judge the figure by another character's body or clothes");
+    expect(text).toMatch(/a child on an adult's shoulders, back or lap is higher up but no bigger/);
 
     // Only the instruction text differs; model, schema and everything else are shared.
     const { messages: _singleMessages, ...singleRest } = single;
@@ -381,7 +388,7 @@ describe("judgeScene", () => {
 
     expect(result.checks.map((check) => check.feature)).toEqual([...JUDGE_FEATURES]);
     expect(result.checks[0]).toEqual({ feature: "hair", result: "match", evidence: "same" });
-    expect(result).toMatchObject({ summary: "Same character.", costUsd: 0.0041, model: "anthropic/claude-haiku-4.5" });
+    expect(result).toMatchObject({ summary: "Same character.", costUsd: 0.0041, model: "anthropic/claude-sonnet-5.5" });
   });
 
   it("rejects malformed JSON content as bad_response", async () => {

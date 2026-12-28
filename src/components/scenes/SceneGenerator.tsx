@@ -233,8 +233,8 @@ export default function SceneGenerator({ characters }: Props) {
               </p>
               {characterIds.length > 1 ? (
                 <p className="text-muted-foreground">
-                  A scene with {characterIds.length} characters can take up to about 2 minutes. Please keep this tab
-                  open.
+                  A scene with {characterIds.length} characters can take up to about a minute and a half. Please keep
+                  this tab open.
                 </p>
               ) : null}
               {elapsed >= SLOW_THRESHOLD_SECONDS ? (

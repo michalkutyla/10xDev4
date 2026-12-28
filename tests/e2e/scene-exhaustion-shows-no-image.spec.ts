@@ -10,7 +10,7 @@ import { createCharacterViaApi, deleteOwnedData, signUpFreshAccount, type FreshA
 
 // The mock's judge rejects every image generated for a prompt carrying this marker.
 const JUDGE_REJECTS = "[e2e:judge-rejects]";
-const EXHAUSTED_MESSAGE = /couldn't get an image that keeps your character's look after 3 tries/i;
+const EXHAUSTED_MESSAGE = /couldn't get an image that keeps your character's look after 2 tries/i;
 
 // Attempt rows can't be deleted and count against a daily cap, so this test runs as its own fresh account
 // instead of the shared saved session.
