@@ -533,13 +533,13 @@ E2E: exhaustion shows three attempts, saving attempt 2 puts a "Not verified" sce
 
 #### Automated
 
-- [x] 5.1 Migration applies on the local DB: `npx supabase migration up --local`
-- [x] 5.2 Full test suite passes: `npm test`
-- [x] 5.3 E2E suite passes: `npx playwright test`
-- [x] 5.4 Lint passes: `npm run lint`
-- [x] 5.5 Type check passes: `npx astro sync && npx astro check`
-- [x] 5.6 Production build succeeds: `npm run build`
+- [x] 5.1 Migration applies on the local DB: `npx supabase migration up --local` — 581c939
+- [x] 5.2 Full test suite passes: `npm test` — 581c939
+- [x] 5.3 E2E suite passes: `npx playwright test` — 581c939
+- [x] 5.4 Lint passes: `npm run lint` — 581c939
+- [x] 5.5 Type check passes: `npx astro sync && npx astro check` — 581c939
+- [x] 5.6 Production build succeeds: `npm run build` — 581c939
 
 #### Manual
 
-- [ ] 5.7 Real provider: every round's image appears with ✓/✗; a rejected attempt saves as "Not verified"; exhaustion without a click saves nothing
+- [x] 5.7 Real provider: every round's image appears with ✓/✗; a rejected attempt saves as "Not verified"; exhaustion without a click saves nothing
