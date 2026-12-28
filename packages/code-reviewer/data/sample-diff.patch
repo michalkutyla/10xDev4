@@ -1,0 +1,82 @@
+Simulated PR for the reviewer smoke test (not a real change).
+Title: Add tags to scenes
+Description: Users can tag a scene from the gallery.
+
+diff --git a/supabase/migrations/20270102101500_scene_tags.sql b/supabase/migrations/20270102101500_scene_tags.sql
+new file mode 100644
+index 0000000..3f1c2aa
+--- /dev/null
++++ b/supabase/migrations/20270102101500_scene_tags.sql
+@@ -0,0 +1,9 @@
++-- Tags a user attaches to their scenes.
++create table public.scene_tags (
++  id uuid primary key default gen_random_uuid(),
++  scene_id uuid not null references public.scenes on delete cascade,
++  label text not null,
++  created_at timestamptz not null default now()
++);
++
++create index scene_tags_scene_id_idx on public.scene_tags (scene_id);
+diff --git a/src/pages/api/scenes/[id]/tags.ts b/src/pages/api/scenes/[id]/tags.ts
+new file mode 100644
+index 0000000..8d2e4b1
+--- /dev/null
++++ b/src/pages/api/scenes/[id]/tags.ts
+@@ -0,0 +1,27 @@
++import type { APIRoute } from "astro";
++import { createServiceClient } from "@/lib/supabase-admin";
++
++export const post: APIRoute = async ({ params, request, locals }) => {
++  if (!locals.user) return new Response(null, { status: 401 });
++
++  const body = await request.json();
++  const supabase = createServiceClient();
++
++  const { data, error } = await supabase
++    .from("scene_tags")
++    .insert({ scene_id: params.id, label: body.label })
++    .select()
++    .single();
++
++  if (error) {
++    return new Response(JSON.stringify({ error: error.message }), { status: 500 });
++  }
++  return new Response(JSON.stringify(data), { status: 201 });
++};
++
++export const get: APIRoute = async ({ params }) => {
++  const supabase = createServiceClient();
++  const { data } = await supabase.from("scene_tags").select("*").eq("scene_id", params.id);
++  return new Response(JSON.stringify(data));
++};
+diff --git a/src/lib/supabase-admin.ts b/src/lib/supabase-admin.ts
+new file mode 100644
+index 0000000..51c0d7e
+--- /dev/null
++++ b/src/lib/supabase-admin.ts
+@@ -0,0 +1,6 @@
++import { createClient } from "@supabase/supabase-js";
++
++const SERVICE_ROLE_KEY = "eyJhbGciOiJIUzI1NiJ9.fake-service-role-key-for-the-sample";
++
++export const createServiceClient = () =>
++  createClient("https://example.supabase.co", SERVICE_ROLE_KEY);
+diff --git a/src/components/gallery/SceneTags.tsx b/src/components/gallery/SceneTags.tsx
+new file mode 100644
+index 0000000..a0b9e3c
+--- /dev/null
++++ b/src/components/gallery/SceneTags.tsx
+@@ -0,0 +1,14 @@
++import { useState } from "react";
++
++export function SceneTags({ sceneId, tags }: { sceneId: string; tags: string[] }) {
++  const [label, setLabel] = useState("");
++  const add = () => fetch(`/api/scenes/${sceneId}/tags`, { method: "POST", body: JSON.stringify({ label }) });
++  return (
++    <div className={"flex gap-2 " + (tags.length ? "mt-2" : "")}>
++      {tags.map((t) => <span key={t}>{t}</span>)}
++      <input value={label} onChange={(e) => setLabel(e.target.value)} />
++      <button onClick={add}>Add</button>
++    </div>
++  );
++}

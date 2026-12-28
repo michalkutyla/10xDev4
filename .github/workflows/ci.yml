@@ -16,8 +16,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # The reviewer package has its own dependencies; root lint type-checks its sources against them.
+      - run: npm ci --prefix packages/code-reviewer
       - run: npx astro sync
       - run: npm run lint
+      - run: npm run typecheck --prefix packages/code-reviewer
       - run: npx astro check
       - run: npm run build
         env:
