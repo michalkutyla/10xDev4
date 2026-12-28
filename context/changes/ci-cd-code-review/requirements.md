@@ -7,8 +7,8 @@
 - Workflow GitHub Actions uruchamiany dla każdego pull requesta do `main` (+ `workflow_dispatch` do testów ręcznych).
 - Samo review w composite action w `.github/actions/ai-reviewer/`, żeby główny workflow był czytelny.
 - Agent jako niezależny pakiet w repo (`packages/code-reviewer/`), z własnym `package.json`, niezależny od kodu aplikacji.
-- SDK: Vercel AI SDK + provider OpenRouter (klucz OpenRouter już jest w projekcie; łatwe porównanie modeli w promptfoo).
-- Klucz: sekret repozytorium `OPENROUTER_API_KEY` (ustawia właściciel ręcznie, nigdy w pliku).
+- SDK: Claude Agent SDK (`@anthropic-ai/claude-agent-sdk`), gotowy agent w trybie wąskim: bez narzędzi, bez `CLAUDE.md` (`settingSources: []`), ze structured output. Decyzja właściciela 2026-12-28 (wcześniej: Vercel AI SDK + OpenRouter).
+- Klucz: sekret repozytorium `ANTHROPIC_API_KEY` (klucz z Anthropic Console, warunki komercyjne; ustawia właściciel ręcznie, nigdy w pliku). Lokalnie bez klucza SDK używa loginu Claude Code (warunki konsumenckie).
 
 ## Input parameters
 

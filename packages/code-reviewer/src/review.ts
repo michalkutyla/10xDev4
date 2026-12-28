@@ -1,22 +1,23 @@
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { createOpenRouter } from "@openrouter/ai-sdk-provider";
-import { ToolLoopAgent, Output, isStepCount } from "ai";
-import { REVIEWER_PROMPT, ReviewResult } from "./review-schema.ts";
+import { query, type ModelUsage } from "@anthropic-ai/claude-agent-sdk";
+import { REVIEW_JSON_SCHEMA, REVIEWER_PROMPT, ReviewResult } from "./review-schema.ts";
 
 const PACKAGE_DIR = fileURLToPath(new URL("..", import.meta.url));
-const DEFAULT_MODEL = "z-ai/glm-5.3";
+const DEFAULT_MODEL = "claude-sonnet-5-5";
 const DEFAULT_SAMPLE = "sample-diff.patch";
-// About 15k tokens: enough for a typical PR, and a hard cap on what one review can cost.
+// Hard ceiling per review: the SDK stops the run and returns error_max_budget_usd above it.
+const MAX_BUDGET_USD = 0.5;
+// About 15k tokens: enough for a typical PR, and a cap on what one review can cost.
 export const MAX_DIFF_CHARS = 60_000;
 
 export interface ReviewMeta {
   model: string;
   durationMs: number;
-  steps: number;
-  inputTokens: number | undefined;
-  outputTokens: number | undefined;
-  costUsd: number | undefined;
+  turns: number;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number;
   diffChars: number;
   truncated: boolean;
 }
@@ -32,49 +33,61 @@ export function limitDiff(diff: string, max = MAX_DIFF_CHARS): { diff: string; t
   return { diff: diff.slice(0, max), truncated: true };
 }
 
-/** Sums OpenRouter's billed cost over all steps; undefined when the provider did not report it. */
-function sumCost(steps: readonly { providerMetadata?: Record<string, unknown> }[]): number | undefined {
-  let total: number | undefined;
-  for (const step of steps) {
-    const openrouter = step.providerMetadata?.openrouter as { usage?: { cost?: unknown } } | undefined;
-    const cost = openrouter?.usage?.cost;
-    if (typeof cost === "number") total = (total ?? 0) + cost;
+/**
+ * Token totals over every model call of the run. `usage` on the result covers only the main loop and leaves
+ * cached input out, so input counts fresh, cache-written and cache-read tokens together.
+ */
+function sumUsage(models: readonly ModelUsage[]): { inputTokens: number; outputTokens: number } {
+  let inputTokens = 0;
+  let outputTokens = 0;
+  for (const m of models) {
+    inputTokens += m.inputTokens + m.cacheCreationInputTokens + m.cacheReadInputTokens;
+    outputTokens += m.outputTokens;
   }
-  return total;
+  return { inputTokens, outputTokens };
 }
 
 export async function review(rawDiff: string, model = DEFAULT_MODEL): Promise<ReviewRun> {
-  const apiKey = process.env.OPENROUTER_API_KEY;
-  if (!apiKey) throw new Error("OPENROUTER_API_KEY is not set (see packages/code-reviewer/.env.example).");
   if (!rawDiff.trim()) throw new Error("The diff is empty: nothing to review.");
 
   const { diff, truncated } = limitDiff(rawDiff);
-  const openrouter = createOpenRouter({ apiKey });
-  const reviewer = new ToolLoopAgent({
-    model: openrouter(model, { usage: { include: true } }),
-    instructions: REVIEWER_PROMPT,
-    tools: {},
-    output: Output.object({ schema: ReviewResult }),
-    stopWhen: isStepCount(2),
+  const note = truncated ? `\n\n[The diff was truncated to the first ${MAX_DIFF_CHARS} characters.]` : "";
+
+  const run = query({
+    prompt: `Review this diff:\n\n${diff}${note}`,
+    options: {
+      systemPrompt: REVIEWER_PROMPT,
+      model,
+      settingSources: [], // no CLAUDE.md or .claude/ settings: the review sees only the prompt and the diff
+      tools: [], // no file, shell or web tools: the diff is the whole input
+      maxTurns: 2, // turn 1: assess the diff; turn 2: return the structured output
+      maxBudgetUsd: MAX_BUDGET_USD,
+      persistSession: false,
+      outputFormat: { type: "json_schema", schema: REVIEW_JSON_SCHEMA },
+    },
   });
 
-  const note = truncated ? `\n\n[The diff was truncated to the first ${MAX_DIFF_CHARS} characters.]` : "";
-  const started = Date.now();
-  const result = await reviewer.generate({ prompt: `Review this diff:\n\n${diff}${note}` });
-
-  return {
-    review: result.output,
-    meta: {
-      model,
-      durationMs: Date.now() - started,
-      steps: result.steps.length,
-      inputTokens: result.usage.inputTokens,
-      outputTokens: result.usage.outputTokens,
-      costUsd: sumCost(result.steps),
-      diffChars: rawDiff.length,
-      truncated,
-    },
-  };
+  for await (const message of run) {
+    if (message.type !== "result") continue;
+    if (message.subtype !== "success") {
+      throw new Error(`Review failed (${message.subtype}): ${message.errors.join("; ")}`);
+    }
+    const parsed = ReviewResult.safeParse(message.structured_output);
+    if (!parsed.success) throw new Error(`Invalid structured output: ${parsed.error.message}`);
+    return {
+      review: parsed.data,
+      meta: {
+        model,
+        durationMs: message.duration_ms,
+        turns: message.num_turns,
+        ...sumUsage(Object.values(message.modelUsage)),
+        costUsd: message.total_cost_usd,
+        diffChars: rawDiff.length,
+        truncated,
+      },
+    };
+  }
+  throw new Error("The agent returned no result.");
 }
 
 async function readStdin(): Promise<string> {
@@ -95,8 +108,9 @@ async function readInput(): Promise<{ diff: string; source: string }> {
 }
 
 async function main(): Promise<void> {
+  // Without ANTHROPIC_API_KEY the SDK falls back to the local Claude Code login (consumer terms; see README).
   const localEnv = `${PACKAGE_DIR}.env`;
-  if (!process.env.OPENROUTER_API_KEY && existsSync(localEnv)) process.loadEnvFile(localEnv);
+  if (!process.env.ANTHROPIC_API_KEY && existsSync(localEnv)) process.loadEnvFile(localEnv);
 
   const { diff, source } = await readInput();
   // An empty REVIEW_MODEL= (as in .env.example) means "use the default".
@@ -105,10 +119,10 @@ async function main(): Promise<void> {
   console.log(JSON.stringify(run, null, 2));
 
   const { meta } = run;
-  const cost = meta.costUsd === undefined ? "n/a" : `$${meta.costUsd.toFixed(5)}`;
   console.error(
     `[code-reviewer] ${source} → ${run.review.verdict} | ${meta.model} | ${meta.durationMs} ms | ` +
-      `${meta.inputTokens ?? "?"} in / ${meta.outputTokens ?? "?"} out | ${cost}` +
+      `${meta.turns} turns | ${meta.inputTokens} in / ${meta.outputTokens} out | ` +
+      `~$${meta.costUsd.toFixed(5)} (SDK estimate)` +
       (meta.truncated ? " | diff truncated" : ""),
   );
 }

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 // One criterion: a score and the reason for it. The 1-10 range is stated in the description and the prompt,
-// not with min/max: several providers reject numeric bounds in structured-output schemas.
+// not with min/max: Anthropic's structured output rejects minimum/maximum on numbers.
 export const ReviewCriterion = z.object({
   score: z.number().describe("Integer score from 1 (worst) to 10 (best)."),
   rationale: z.string().describe("Why this score was given; concrete enough to explain a low score."),
@@ -66,3 +66,6 @@ Score these six criteria, each as an INTEGER from 1 (worst) to 10 (best), and gi
 Judge only what the diff shows; if the diff was truncated, say so in the summary and do not guess about the missing part.
 
 Then emit a single authoritative \`verdict\` ("pass" or "fail") and a \`summary\` written as markdown suitable for a PR comment.`;
+
+// JSON Schema for the Claude Agent SDK outputFormat, derived from the same zod object.
+export const REVIEW_JSON_SCHEMA = z.toJSONSchema(ReviewResult, { target: "draft-07" });

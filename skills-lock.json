@@ -1,25 +1,17 @@
 {
+  "version": 1,
   "skills": {
     "10x-cli-guide": {
-      "computedHash": "199facc3b82dc3740dd2d012ea1da9953533c3edee12ec24497cac2bb308d4d1",
-      "skillPath": "skills/10x-cli-guide/SKILL.md",
       "source": "przeprogramowani/10x-cli",
-      "sourceType": "github"
+      "sourceType": "github",
+      "skillPath": "skills/10x-cli-guide/SKILL.md",
+      "computedHash": "67d1cc7875164eb82f45098e3c0f27ac75f89cedfbfb44808cd4a3cdc2133069"
     },
     "10x-cli-setup": {
-      "computedHash": "6deb8dc043e2ddeb2015497af6ca875a754059af9a6d53d38d1a481c0fe7d395",
-      "skillPath": "skills/10x-cli-setup/SKILL.md",
       "source": "przeprogramowani/10x-cli",
-      "sourceType": "github"
-    },
-    "ai-sdk": {
-      "commit": "9a541c6b469b68fa45bb76d90ee1b578adb93abc",
-      "computedHash": "dc62304b7b4f4def3be201f2e9b066c1e5f47420b38cef82c2b06b14c267dd84",
-      "installMode": "copy",
-      "skillPath": "skills/ai-sdk/SKILL.md",
-      "source": "vercel/ai",
-      "sourceType": "github"
+      "sourceType": "github",
+      "skillPath": "skills/10x-cli-setup/SKILL.md",
+      "computedHash": "a11c18f61cabcd9763917e0029d26c34bf07d418e67b515f0cd8acb63d58fb71"
     }
-  },
-  "version": 2
+  }
 }
