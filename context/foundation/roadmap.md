@@ -45,7 +45,7 @@ Najbardziej brakuje możliwości umieszczenia kilku postaci w jednej scenie; obe
 | F-03 | multi-reference-spike        | (foundation) potwierdzone, ile postaci (2–5) generator utrzymuje spójnie w jednej próbie i jak sędzia ocenia każdą osobno | —             | FR-001, FR-002, Open Questions 1–2    | done |
 | S-06 | multi-character-scene        | użytkownik wybiera od 1 do 5 postaci i dostaje obraz zaakceptowany dla każdej z nich                                     | F-03          | US-01, FR-001, FR-002, FR-010         | done        |
 | S-07 | multi-character-gallery      | użytkownik widzi w galerii sceny z odwołaniem do wszystkich postaci i zarządza nimi jak dziś                             | S-06          | FR-003, FR-004, FR-008, FR-009        | proposed |
-| S-08 | failed-characters-message    | użytkownik po wyczerpaniu prób widzi, które postacie nie przeszły weryfikacji                                            | S-06          | FR-011                                | in-progress |
+| S-08 | failed-characters-message    | użytkownik po wyczerpaniu prób widzi, które postacie nie przeszły weryfikacji                                            | S-06          | FR-011                                | done        |
 | S-09 | drawing-look                 | użytkownik widzi na wszystkich stronach spójny, jaśniejszy, wesoły wygląd kojarzący się z rysowaniem                     | —             | FR-005                                | done        |
 | S-10 | layers-research              | autor dostaje krótki raport z rekomendacją o scenach z warstwami, oparty na krótkim eksperymencie                       | —             | FR-007                                | ready    |
 
@@ -125,7 +125,7 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Unknowns:** —
 - **Risk:** Przy 4–5 postaciach wyczerpanie prób będzie częste (świadomie zaakceptowane w PRD), więc komunikat jest tym, co użytkownik zobaczy najczęściej przy dużych scenach.
 - **Scope note (2026-12-27):** S-08 wchłonął zaparkowany pomysł 2 („Status generacji z opiniami sędziego i ostatnia próba przy porażce”, decyzja 2026-12-27): status rundy z werdyktem per postać, a po wyczerpaniu limitu ostatni odrzucony obraz zapisany jako scena „Not verified” (także w galerii). Reguła w PRD v2 zaktualizowana notą z 2026-12-28.
-- **Status:** in-progress
+- **Status:** done
 
 ### S-09: Wygląd kojarzący się z rysowaniem
 
@@ -198,3 +198,4 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **S-09: użytkownik widzi na wszystkich stronach spójny wygląd — jaśniejszy, bardziej wesoły, kojarzący się z rysowaniem — zamiast domyślnego szablonu.** — Archived 2026-11-13 → `context/archive/2026-11-13-drawing-look/`. Lesson: —.
 - **F-03: (foundation) jedno wywołanie generatora z 2–5 referencjami i ocena sędziego dla każdej postaci osobno działają z produkcyjnego środowiska; wiadomo, przy ilu postaciach wygląd się utrzymuje i ile kosztuje próba przy N postaciach.** — Archived 2026-12-25 → `context/archive/2026-10-23-multi-reference-spike/`. Lesson: —.
 - **S-06: użytkownik wybiera w generatorze od 1 do 5 postaci, opisuje scenę i dostaje obraz zaakceptowany dopiero wtedy, gdy każda z postaci przejdzie weryfikację wyglądu, w niezmienionym limicie prób; istniejące sceny zostają scenami z jedną postacią.** — Archived 2026-12-26 → `context/archive/2026-12-25-multi-character-scene/`. Lesson: —.
+- **S-08: użytkownik po wyczerpaniu limitu prób dostaje czytelny komunikat zamiast obrazu, który przy scenie z kilkoma postaciami wskazuje, które postacie nie przeszły weryfikacji.** — Archived 2026-12-28 → `context/archive/2026-12-27-failed-characters-message/`. Lesson: —.

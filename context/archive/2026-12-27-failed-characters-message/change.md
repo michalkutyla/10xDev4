@@ -1,10 +1,10 @@
 ---
 change_id: failed-characters-message
 title: Failed characters message with judge feedback and last attempt (S-08)
-status: implemented
+status: archived
 created: 2026-12-27
 updated: 2026-12-28
-archived_at: null
+archived_at: 2026-12-28T17:16:35Z
 ---
 
 ## Notes
