@@ -5,7 +5,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
-import { GALLERY_SCENE_LIMIT, MAX_SCENE_PROMPT_LENGTH } from "../scenes-constants";
+import { GALLERY_SCENE_LIMIT, MAX_ATTEMPTS_PER_SCENE, MAX_SCENE_PROMPT_LENGTH } from "../scenes-constants";
 import { DEFAULT_GENERATOR_MODEL, generateScene, MAX_SCENE_CHARACTERS } from "./ai/imageGenerator";
 import { judgeScene } from "./ai/judge";
 import { extensionForMediaType, runVerifiedGeneration, type AttemptStore, type SceneCharacter } from "./sceneAttempts";
@@ -53,8 +53,22 @@ export type GenerateSceneErrorKind =
   | "no_matching_result"
   | "daily_limit";
 
+/**
+ * One character: word-for-word the S-03 text (the E2E exhaustion spec matches it); several: "your characters' look".
+ * Shown with an unverified scene (S-08) and, when no round produced an image, as the `no_matching_result` error.
+ */
+export function noMatchingResultMessage(characterCount: number): string {
+  const look = characterCount > 1 ? "your characters' look" : "your character's look";
+  return `We couldn't get an image that keeps ${look} after ${MAX_ATTEMPTS_PER_SCENE} tries. Try describing the scene differently.`;
+}
+
 export type GenerateSceneOutcome =
-  | { ok: true; scene: GeneratedSceneResult }
+  | {
+      ok: true;
+      scene: GeneratedSceneResult;
+      /** Set only for an unverified scene (`scene.verified === false`): the exhaustion message for the UI. */
+      notice?: string;
+    }
   | {
       ok: false;
       kind: GenerateSceneErrorKind;
@@ -85,12 +99,12 @@ interface SceneGalleryRow {
   image_path: string;
   created_at: string;
   /** One-to-many embed of the scene's links; each embeds its character through the composite FK. */
-  scene_characters: { position: number; characters: { name: string | null } | null }[] | null;
+  scene_characters: { position: number; verified: boolean; characters: { name: string | null } | null }[] | null;
 }
 
 // The FK is named explicitly so PostgREST cannot treat the scene_characters -> characters relationship as ambiguous.
 const SCENE_GALLERY_COLUMNS =
-  "id, prompt, image_path, created_at, scene_characters(position, characters!scene_characters_character_id_owner_id_fkey(name))";
+  "id, prompt, image_path, created_at, scene_characters(position, verified, characters!scene_characters_character_id_owner_id_fkey(name))";
 
 /** Alphabetical, case-insensitive: the scene's character order, the same as `listCharacterOptions`. */
 function compareNames(a: string, b: string): number {
@@ -156,6 +170,10 @@ function supabaseAttemptStore(supabase: SupabaseClient): AttemptStore {
  * loop, upload the accepted image, insert the scene row, then its `scene_characters` links in name order. If the
  * scene insert fails the uploaded file is removed again; if the link insert fails the scene row is deleted and then
  * the file is removed, so a scene is never left without its characters or pointing at a missing file.
+ * When the attempt limit runs out after a rejected round (S-08), the last rejected image is saved the same way as an
+ * unverified scene: its links carry `verified = false` for the characters the judge rejected, and the outcome
+ * carries the exhaustion message as `notice`. Only when no round produced a judged image is the outcome the
+ * `no_matching_result` failure.
  * Aborting provider failures (including an abort of `signal`) propagate as `AiProviderError`; the caller maps them.
  */
 export async function generateSceneForCharacter(
@@ -240,6 +258,21 @@ export async function generateSceneForCharacter(
     },
   );
   if (!generation.ok) {
+    if (generation.kind === "no_matching_result" && generation.lastRejected) {
+      const { image, characters: verdicts } = generation.lastRejected;
+      const rejected = new Set(verdicts.filter((verdict) => !verdict.accepted).map((verdict) => verdict.name));
+      const saved = await saveScene(supabase, {
+        userId,
+        sceneId,
+        prompt: input.scenePrompt,
+        characters,
+        image,
+        attempts: generation.attempts,
+        totalCostUsd: generation.totalCostUsd,
+        rejected,
+      });
+      return saved.ok ? { ...saved, notice: noMatchingResultMessage(characters.length) } : saved;
+    }
     return {
       ok: false,
       kind: generation.kind,
@@ -250,6 +283,38 @@ export async function generateSceneForCharacter(
     };
   }
   const { image, attempts, totalCostUsd } = generation;
+  return saveScene(supabase, {
+    userId,
+    sceneId,
+    prompt: input.scenePrompt,
+    characters,
+    image,
+    attempts,
+    totalCostUsd,
+    rejected: null,
+  });
+}
+
+interface SaveSceneInput {
+  userId: string;
+  sceneId: string;
+  prompt: string;
+  /** The scene's characters in name (= link `position`) order. */
+  characters: CharacterLookupRow[];
+  image: { bytes: Uint8Array; mediaType: string; model: string };
+  attempts: number;
+  totalCostUsd: number | null;
+  /** `null` for an accepted image; for an unverified one (S-08) the names the judge rejected in it. */
+  rejected: ReadonlySet<string> | null;
+}
+
+/**
+ * Uploads the image, inserts the scene row, then its links, then signs the URL (steps 4-8 of
+ * `generateSceneForCharacter`), with the same compensating cleanup for an accepted and an unverified image.
+ * Accepted links omit `verified` (column default `true`); unverified links set it on every row.
+ */
+async function saveScene(supabase: SupabaseClient, save: SaveSceneInput): Promise<GenerateSceneOutcome> {
+  const { userId, sceneId, characters, image, attempts, totalCostUsd, rejected } = save;
 
   // 4. The loop only accepts types the bucket takes.
   const extension = extensionForMediaType(image.mediaType);
@@ -278,7 +343,7 @@ export async function generateSceneForCharacter(
     .from("scenes")
     .insert({
       id: sceneId,
-      prompt: input.scenePrompt,
+      prompt: save.prompt,
       image_path: imagePath,
       model: image.model,
       cost_usd: totalCostUsd,
@@ -300,9 +365,14 @@ export async function generateSceneForCharacter(
   }
 
   // 7. Then the links, in name order; there is no transaction, so on failure delete the scene row, then the file.
-  const { error: linkError } = await supabase
-    .from("scene_characters")
-    .insert(characters.map((linked, position) => ({ scene_id: sceneId, character_id: linked.id, position })));
+  const { error: linkError } = await supabase.from("scene_characters").insert(
+    characters.map((linked, position) => ({
+      scene_id: sceneId,
+      character_id: linked.id,
+      position,
+      ...(rejected ? { verified: !rejected.has(linked.name) } : {}),
+    })),
+  );
   if (linkError) {
     await removeUnlinkedScene(supabase, sceneId, imagePath, linkError.message);
     return { ok: false, kind: "db_failed", message: linkError.message, attempts, totalCostUsd };
@@ -320,6 +390,7 @@ export async function generateSceneForCharacter(
     imageUrl = signed.signedUrl;
   }
 
+  const failedCharacters = rejected ? characters.filter((linked) => rejected.has(linked.name)) : [];
   return {
     ok: true,
     scene: {
@@ -328,6 +399,8 @@ export async function generateSceneForCharacter(
       prompt: row.prompt,
       imageUrl,
       createdAt: row.created_at,
+      verified: failedCharacters.length === 0,
+      failedCharacters: failedCharacters.map((linked) => linked.name),
     },
   };
 }
@@ -377,12 +450,15 @@ export async function listScenes(supabase: SupabaseClient, limit = GALLERY_SCENE
       // eslint-disable-next-line no-console -- the plan logs errors via console.error (Workers observability)
       console.error("[scenes] Scene has a missing embedded character name", { sceneId: row.id });
     }
+    const failedNames = links.filter((link) => !link.verified).map((link) => link.characters?.name);
     return {
       id: row.id,
       characterNames: names.filter((name): name is string => name != null),
       prompt: row.prompt,
       createdAt: row.created_at,
       imageUrl: signedUrls.get(row.image_path) ?? null,
+      verified: links.every((link) => link.verified),
+      failedCharacters: failedNames.filter((name): name is string => name != null),
     };
   });
 

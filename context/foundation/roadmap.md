@@ -3,7 +3,7 @@ project: DoodleFam
 version: 1
 status: draft
 created: 2026-09-27
-updated: 2026-12-27
+updated: 2026-12-28
 prd_version: 2
 main_goal: speed
 top_blocker: external
@@ -45,7 +45,7 @@ Najbardziej brakuje możliwości umieszczenia kilku postaci w jednej scenie; obe
 | F-03 | multi-reference-spike        | (foundation) potwierdzone, ile postaci (2–5) generator utrzymuje spójnie w jednej próbie i jak sędzia ocenia każdą osobno | —             | FR-001, FR-002, Open Questions 1–2    | done |
 | S-06 | multi-character-scene        | użytkownik wybiera od 1 do 5 postaci i dostaje obraz zaakceptowany dla każdej z nich                                     | F-03          | US-01, FR-001, FR-002, FR-010         | done        |
 | S-07 | multi-character-gallery      | użytkownik widzi w galerii sceny z odwołaniem do wszystkich postaci i zarządza nimi jak dziś                             | S-06          | FR-003, FR-004, FR-008, FR-009        | proposed |
-| S-08 | failed-characters-message    | użytkownik po wyczerpaniu prób widzi, które postacie nie przeszły weryfikacji                                            | S-06          | FR-011                                | proposed |
+| S-08 | failed-characters-message    | użytkownik po wyczerpaniu prób widzi, które postacie nie przeszły weryfikacji                                            | S-06          | FR-011                                | in-progress |
 | S-09 | drawing-look                 | użytkownik widzi na wszystkich stronach spójny, jaśniejszy, wesoły wygląd kojarzący się z rysowaniem                     | —             | FR-005                                | done        |
 | S-10 | layers-research              | autor dostaje krótki raport z rekomendacją o scenach z warstwami, oparty na krótkim eksperymencie                       | —             | FR-007                                | ready    |
 
@@ -124,7 +124,7 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Blockers:** —
 - **Unknowns:** —
 - **Risk:** Przy 4–5 postaciach wyczerpanie prób będzie częste (świadomie zaakceptowane w PRD), więc komunikat jest tym, co użytkownik zobaczy najczęściej przy dużych scenach.
-- **Status:** proposed
+- **Status:** in-progress
 
 ### S-09: Wygląd kojarzący się z rysowaniem
 

@@ -345,7 +345,7 @@ describe("cross-account isolation", () => {
     async function readLinkAsA() {
       const { data, error } = await a.client
         .from("scene_characters")
-        .select("scene_id, character_id, owner_id, position")
+        .select("scene_id, character_id, owner_id, position, verified")
         .eq("scene_id", aSceneId);
       expect(error).toBeNull();
       return data;
@@ -363,14 +363,30 @@ describe("cross-account isolation", () => {
 
     it("owner A can read its row (positive control)", async () => {
       expect(await readLinkAsA()).toEqual([
-        { scene_id: aSceneId, character_id: aCharacterId, owner_id: a.id, position: 0 },
+        { scene_id: aSceneId, character_id: aCharacterId, owner_id: a.id, position: 0, verified: true },
       ]);
     });
 
     it("B cannot select A's row", async () => {
-      const { data, error } = await b.client.from("scene_characters").select("scene_id").eq("scene_id", aSceneId);
+      const { data, error } = await b.client
+        .from("scene_characters")
+        .select("scene_id, verified")
+        .eq("scene_id", aSceneId);
       expect(error).toBeNull();
       expect(data).toEqual([]);
+    });
+
+    it("B cannot flip verified on A's row", async () => {
+      const { data, error } = await b.client
+        .from("scene_characters")
+        .update({ verified: false })
+        .eq("scene_id", aSceneId)
+        .select();
+      expect(error).toBeNull();
+      expect(data).toEqual([]);
+      expect(await readLinkAsA()).toEqual([
+        { scene_id: aSceneId, character_id: aCharacterId, owner_id: a.id, position: 0, verified: true },
+      ]);
     });
 
     it("B cannot update A's row", async () => {
@@ -382,7 +398,7 @@ describe("cross-account isolation", () => {
       expect(error).toBeNull();
       expect(data).toEqual([]);
       expect(await readLinkAsA()).toEqual([
-        { scene_id: aSceneId, character_id: aCharacterId, owner_id: a.id, position: 0 },
+        { scene_id: aSceneId, character_id: aCharacterId, owner_id: a.id, position: 0, verified: true },
       ]);
     });
 

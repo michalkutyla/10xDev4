@@ -72,6 +72,26 @@ export interface VerifiedGenerationInput {
   generatorModel: string;
   /** Aborted when the client goes away: no new round starts, and an interrupted round ends as `failed`/`aborted`. */
   signal?: AbortSignal;
+  /** Called synchronously at the start and at the end of every round (S-08); a throw is logged and ignored. */
+  onRound?: (event: RoundEvent) => void;
+}
+
+/** Progress of one round, reported through `VerifiedGenerationInput.onRound`. */
+export type RoundEvent =
+  | { type: "round_started"; attempt: number }
+  | {
+      type: "round_result";
+      attempt: number;
+      status: AttemptStatus;
+      /** Every character's verdict; on a failed round only the judges that finished (possibly none). */
+      characters: CharacterVerdict[];
+      errorKind?: string;
+    };
+
+/** The image of the most recent rejected round, with that round's verdicts (S-08: saved as an unverified scene). */
+export interface RejectedCandidate {
+  image: { bytes: Uint8Array; mediaType: string; model: string };
+  characters: CharacterVerdict[];
 }
 
 export type VerifiedGenerationFailureKind = "no_matching_result" | "daily_limit" | "db_failed" | "unsupported_image";
@@ -85,6 +105,11 @@ export type VerifiedGenerationResult =
       totalCostUsd: number | null;
       /** Names rejected in the last rejected round; `[]` when no round was rejected. */
       failedCharacters: string[];
+      /**
+       * Only on `no_matching_result`: the last rejected round's image and verdicts, kept even when a later round
+       * failed. Absent when no round produced a judged image.
+       */
+      lastRejected?: RejectedCandidate;
     };
 
 /** Sum of the non-null costs, or `null` when every cost is null. */
@@ -114,7 +139,9 @@ function roundFailure(failures: unknown[]): unknown {
  * `content_filtered`, `auth` and `rate_limit` errors abort the request (rethrown); so does an abort of `signal`
  * (rethrown as `aborted`, the interrupted round finished as `failed`). Other provider errors, from generate or any
  * judge, use up the attempt and the loop continues. When no round is accepted: `no_matching_result` if any round
- * was rejected, else the last failure (rethrown provider error, or `unsupported_image`).
+ * was rejected (carrying the last rejected image as `lastRejected`), else the last failure (rethrown provider
+ * error, or `unsupported_image`). `onRound` sees `round_started` once the round's row exists and `round_result` once
+ * it is finished.
  */
 export async function runVerifiedGeneration(
   deps: VerifiedGenerationDeps,
@@ -124,6 +151,8 @@ export async function runVerifiedGeneration(
   const costs: (number | null)[] = [];
   let attempts = 0;
   let lastRejectedCharacters: string[] | null = null;
+  // At most one candidate beyond the current round: the most recent rejected image.
+  let lastRejected: RejectedCandidate | null = null;
   let lastFailure: AiProviderError | "unsupported_image" | null = null;
 
   const result = (kind: VerifiedGenerationFailureKind): VerifiedGenerationResult => ({
@@ -132,7 +161,23 @@ export async function runVerifiedGeneration(
     attempts,
     totalCostUsd: sumKnownCosts(costs),
     failedCharacters: lastRejectedCharacters ?? [],
+    ...(kind === "no_matching_result" && lastRejected ? { lastRejected } : {}),
   });
+
+  // A progress listener can never fail the loop.
+  const report = (event: RoundEvent) => {
+    if (!input.onRound) return;
+    try {
+      input.onRound(event);
+    } catch (error) {
+      // eslint-disable-next-line no-console -- the plan logs errors via console.error (Workers observability)
+      console.error("[scenes] Round listener failed", {
+        requestId: input.requestId,
+        event: event.type,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  };
 
   // A rethrown provider error carries the attempts used and their cost, so the route can log them.
   const withLoopStats = (error: AiProviderError): AiProviderError => {
@@ -186,6 +231,7 @@ export async function runVerifiedGeneration(
       return result("db_failed");
     }
     attempts = attemptNumber;
+    report({ type: "round_started", attempt: attemptNumber });
 
     // This round's known costs: generate, then every judge that returned.
     const roundCosts: (number | null)[] = [];
@@ -202,6 +248,13 @@ export async function runVerifiedGeneration(
         costs.push(costUsd);
         lastFailure = "unsupported_image";
         await finish(attemptId, { status: "failed", costUsd, errorKind: "unsupported_image" });
+        report({
+          type: "round_result",
+          attempt: attemptNumber,
+          status: "failed",
+          characters: [],
+          errorKind: "unsupported_image",
+        });
         continue;
       }
 
@@ -241,10 +294,22 @@ export async function runVerifiedGeneration(
         reasons: scene.reasons,
         characterResults: results,
       });
+      report({
+        type: "round_result",
+        attempt: attemptNumber,
+        status: scene.accepted ? "accepted" : "rejected",
+        characters: results,
+      });
       if (scene.accepted) {
+        // The accepted image wins; the stored rejected one is released.
+        lastRejected = null;
         return { ok: true, image, attempts, totalCostUsd: sumKnownCosts(costs) };
       }
       lastRejectedCharacters = scene.failedCharacters;
+      lastRejected = {
+        image: { bytes: image.bytes, mediaType: image.mediaType, model: image.model },
+        characters: results,
+      };
     } catch (error) {
       const costUsd = sumKnownCosts(roundCosts);
       costs.push(costUsd);
@@ -256,6 +321,13 @@ export async function runVerifiedGeneration(
         costUsd,
         errorKind,
         characterResults,
+      });
+      report({
+        type: "round_result",
+        attempt: attemptNumber,
+        status: "failed",
+        characters: characterResults ?? [],
+        errorKind,
       });
       if (aborted) {
         throw withLoopStats(error instanceof AiProviderError && error.kind === "aborted" ? error : abortedError());

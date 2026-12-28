@@ -1,4 +1,5 @@
 // S-02, S-06: generate a scene with 1-5 of the user's characters (JSON in, JSON out; called by the /scenes island).
+// S-08: when the attempt limit runs out, the last rejected image comes back as an unverified scene (201, `notice`).
 
 import type { APIRoute } from "astro";
 import { OPENROUTER_API_KEY, OPENROUTER_BASE_URL } from "astro:env/server";
@@ -6,20 +7,18 @@ import { z } from "zod";
 
 import { createClient } from "@/lib/supabase";
 import { AiProviderError, type AiErrorKind } from "@/lib/services/ai/openrouter";
-import { MAX_ATTEMPTS_PER_SCENE } from "@/lib/scenes-constants";
-import { generateSceneForCharacter, generateSceneSchema, type GenerateSceneErrorKind } from "@/lib/services/scenes";
+import {
+  generateSceneForCharacter,
+  generateSceneSchema,
+  noMatchingResultMessage,
+  type GenerateSceneErrorKind,
+} from "@/lib/services/scenes";
 import type { GeneratedSceneResult } from "@/types";
 
 export const prerender = false;
 
 const GENERATION_FAILED_MESSAGE = "Could not generate the scene. Please try again.";
 const SAVE_FAILED_MESSAGE = "Could not save the scene. Please try again.";
-
-/** One character: word-for-word the S-03 text (the E2E exhaustion spec matches it); several: "your characters' look". */
-function noMatchingResultMessage(characterCount: number): string {
-  const look = characterCount > 1 ? "your characters' look" : "your character's look";
-  return `We couldn't get an image that keeps ${look} after ${MAX_ATTEMPTS_PER_SCENE} tries. Try describing the scene differently.`;
-}
 
 const PROVIDER_ERRORS: Record<AiErrorKind, { status: number; kind: string; message: string }> = {
   content_filtered: {
@@ -146,6 +145,16 @@ export const POST: APIRoute = async (context) => {
       return errorResponse(mapped.status, mapped.kind, message);
     }
     const scene: GeneratedSceneResult = result.scene;
+    if (!scene.verified) {
+      // The attempt limit ran out; the last rejected image was saved as an unverified scene.
+      // Attempts and cost stay queryable in `scene_attempts` (request_id = scene id).
+      // eslint-disable-next-line no-console -- same Workers observability channel as logError
+      console.warn("[api/scenes] Saved unverified scene", {
+        sceneId: scene.id,
+        failedCharacters: scene.failedCharacters,
+      });
+      return json({ scene, notice: result.notice ?? noMatchingResultMessage(scene.characterNames.length) }, 201);
+    }
     return json({ scene }, 200);
   } catch (error) {
     if (error instanceof AiProviderError) {

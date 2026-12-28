@@ -95,6 +95,10 @@ export interface GeneratedSceneResult {
   imageUrl: string | null;
   /** ISO 8601 timestamp. */
   createdAt: string;
+  /** `false` when the attempt limit ran out and the last rejected image was saved instead (S-08). */
+  verified: boolean;
+  /** Characters the judge rejected in the saved image, in link `position` order; `[]` when verified. */
+  failedCharacters: string[];
 }
 
 /** One card of the scene gallery (`/gallery`), with a short-lived signed URL for the scene image. */
@@ -107,6 +111,10 @@ export interface SceneGalleryItem {
   createdAt: string;
   /** Signed URL of the scene image; `null` when signing failed or the file is missing. */
   imageUrl: string | null;
+  /** `false` when any of the scene's links is `verified = false` (S-08). */
+  verified: boolean;
+  /** Names on the scene's `verified = false` links, in link `position` order; `[]` when verified. */
+  failedCharacters: string[];
 }
 
 /** The gallery's scene list, newest first, capped at `GALLERY_SCENE_LIMIT`. */

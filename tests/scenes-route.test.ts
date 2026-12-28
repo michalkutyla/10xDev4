@@ -3,6 +3,8 @@
 // The positive control runs first and proves the harness really writes a row, a file and attempt rows, so later
 // "no row / no file / zero calls" assertions cannot pass vacuously.
 
+import type { User } from "@supabase/supabase-js";
+import type { APIContext } from "astro";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DAILY_ATTEMPT_LIMIT, DAILY_ATTEMPT_WINDOW_HOURS, MAX_ATTEMPTS_PER_SCENE } from "../src/lib/scenes-constants";
@@ -21,6 +23,16 @@ import {
 
 const CHARACTER_NAME = "Bartek";
 const SCENE_PROMPT = "Bartek drinks coffee at the kitchen table";
+const EXHAUSTED_ONE = `We couldn't get an image that keeps your character's look after ${MAX_ATTEMPTS_PER_SCENE} tries. Try describing the scene differently.`;
+const EXHAUSTED_SEVERAL = `We couldn't get an image that keeps your characters' look after ${MAX_ATTEMPTS_PER_SCENE} tries. Try describing the scene differently.`;
+
+interface SceneBody {
+  id?: string;
+  imageUrl?: string | null;
+  characterNames?: string[];
+  verified?: boolean;
+  failedCharacters?: string[];
+}
 
 /** A fresh account that owns the test character. */
 async function accountWithCharacter(label: string): Promise<{ account: Account; characterId: string }> {
@@ -53,17 +65,19 @@ describe("POST /api/scenes (route integration)", () => {
     });
 
     expect(status).toBe(200);
-    const scene = body.scene as { id?: string; imageUrl?: string | null; characterNames?: string[] };
+    const scene = body.scene as SceneBody;
     expect(scene.id).toEqual(expect.any(String));
     expect(scene.imageUrl).toEqual(expect.any(String));
     expect(scene.characterNames).toEqual([CHARACTER_NAME]);
+    expect(scene).toMatchObject({ verified: true, failedCharacters: [] });
+    expect(body).not.toHaveProperty("notice");
     expect(await countScenes(account)).toBe(1);
     const { data: links, error: linksError } = await account.client
       .from("scene_characters")
-      .select("scene_id, position, characters!scene_characters_character_id_owner_id_fkey(name)")
+      .select("scene_id, position, verified, characters!scene_characters_character_id_owner_id_fkey(name)")
       .eq("scene_id", String(scene.id));
     expect(linksError).toBeNull();
-    expect(links).toEqual([{ scene_id: scene.id, position: 0, characters: { name: CHARACTER_NAME } }]);
+    expect(links).toEqual([{ scene_id: scene.id, position: 0, verified: true, characters: { name: CHARACTER_NAME } }]);
     expect(await listSceneFiles(account)).toEqual([`${String(scene.id)}.png`]);
     expect(calls).toEqual({ generateCalls: 1, judgeCalls: 1 });
     expect((await listAttempts(account)).map((attempt) => attempt.status)).toEqual(["accepted"]);
@@ -155,8 +169,10 @@ describe("POST /api/scenes (route integration)", () => {
 
       const { status, body } = await generateSceneFor(account, characterId);
 
-      expect(status).toBe(422);
-      expect(body.error).toMatchObject({ kind: "no_matching_result" });
+      // S-08 changes the outcome deliberately (context/changes/failed-characters-message/plan.md, Phase 1): the
+      // last rejected image is saved as an unverified scene. The cap itself is what this test guards.
+      expect(status).toBe(201);
+      expect(body.scene).toMatchObject({ verified: false });
       expect(calls).toEqual({ generateCalls: MAX_ATTEMPTS_PER_SCENE, judgeCalls: MAX_ATTEMPTS_PER_SCENE });
     });
 
@@ -188,24 +204,75 @@ describe("POST /api/scenes (route integration)", () => {
     });
   });
 
-  // #2: exhaustion leaks nothing. Regression: upload or insert moved before the verdict check, or a fallback that
-  // saves the last candidate. The positive control proves these read-backs do see a saved row and file.
+  // #2, reworked by S-08 (context/changes/failed-characters-message/plan.md, Phase 1): exhaustion used to leak
+  // nothing; now the last rejected image is saved as a scene marked unverified, so the user sees it labelled.
+  // What must still hold: it is never presented as verified, and exactly one row, one file and its links are saved.
   describe("exhaustion (all candidates rejected)", () => {
-    it("returns no scene and saves no row or file", async () => {
+    it("saves the last rejected image as an unverified scene with the exhaustion notice", async () => {
       const { account, characterId } = await accountWithCharacter("exhausted");
       stubOpenRouter({ generate: "image", judge: "reject" });
 
       const { status, body } = await generateSceneFor(account, characterId);
 
-      expect(status).toBe(422);
-      expect(body.error).toMatchObject({
-        kind: "no_matching_result",
-        message: `We couldn't get an image that keeps your character's look after ${MAX_ATTEMPTS_PER_SCENE} tries. Try describing the scene differently.`,
+      expect(status).toBe(201);
+      expect(body).not.toHaveProperty("error");
+      expect(body.notice).toBe(EXHAUSTED_ONE);
+      const scene = body.scene as SceneBody;
+      expect(scene).toMatchObject({
+        characterNames: [CHARACTER_NAME],
+        verified: false,
+        failedCharacters: [CHARACTER_NAME],
+        imageUrl: expect.any(String) as unknown,
       });
-      expect(body).not.toHaveProperty("scene");
-      expect(await countScenes(account)).toBe(0);
-      expect(await listSceneFiles(account)).toEqual([]);
+      expect(await countScenes(account)).toBe(1);
+      expect(await listSceneFiles(account)).toEqual([`${String(scene.id)}.png`]);
+      const { data: links, error: linksError } = await account.client
+        .from("scene_characters")
+        .select("character_id, position, verified")
+        .eq("scene_id", String(scene.id));
+      expect(linksError).toBeNull();
+      expect(links).toEqual([{ character_id: characterId, position: 0, verified: false }]);
       expect(await attemptStatuses(account)).toEqual(Array(MAX_ATTEMPTS_PER_SCENE).fill("rejected"));
+    });
+
+    it("keeps the 422 no_matching_result message word for word when no round produced an image", async () => {
+      // The real loop reaches no_matching_result only after a rejected round (which now always carries an image),
+      // so the service outcome is replaced here to pin the route's mapping of the no-image case.
+      vi.resetModules();
+      vi.doMock("../src/lib/services/scenes", async (importOriginal) => ({
+        ...(await importOriginal<typeof import("../src/lib/services/scenes")>()),
+        generateSceneForCharacter: () =>
+          Promise.resolve({
+            ok: false,
+            kind: "no_matching_result",
+            message: "Verified generation ended with no_matching_result",
+            attempts: MAX_ATTEMPTS_PER_SCENE,
+            totalCostUsd: null,
+            failedCharacters: [],
+          }),
+      }));
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      try {
+        const { POST } = await import("../src/pages/api/scenes/index");
+        const context = {
+          request: new Request("http://localhost/api/scenes", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ characterIds: [crypto.randomUUID()], scenePrompt: SCENE_PROMPT }),
+          }),
+          locals: { user: { id: crypto.randomUUID() } as User },
+          cookies: { set: () => undefined },
+        } as unknown as APIContext;
+
+        const response = await POST(context);
+        const body = (await response.json()) as Record<string, unknown>;
+
+        expect(response.status).toBe(422);
+        expect(body).toEqual({ error: { kind: "no_matching_result", message: EXHAUSTED_ONE } });
+      } finally {
+        vi.doUnmock("../src/lib/services/scenes");
+        vi.resetModules();
+      }
     });
   });
 
@@ -268,8 +335,9 @@ describe("POST /api/scenes (route integration)", () => {
       });
 
       expect(status).toBe(200);
-      const scene = body.scene as { id?: string; characterNames?: string[] };
+      const scene = body.scene as SceneBody;
       expect(scene.characterNames).toEqual(["Adam", "zosia"]);
+      expect(scene).toMatchObject({ verified: true, failedCharacters: [] });
       expect(calls).toEqual({ generateCalls: 1, judgeCalls: 2 });
       // The multi-character judge names each character.
       expect([...judged].sort()).toEqual(["Adam", "zosia"]);
@@ -291,8 +359,9 @@ describe("POST /api/scenes (route integration)", () => {
       ]);
     });
 
-    it("returns no_matching_result after the cap when one character is rejected every round", async () => {
-      const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    // S-08 (context/changes/failed-characters-message/plan.md, Phase 1): this used to end in 422 with no scene;
+    // the last rejected image is now saved, and only the rejected character's link is unverified.
+    it("saves an unverified scene after the cap when one character is rejected every round", async () => {
       const account = await createAccount("multi-one-rejected");
       const ala = await createCharacter(account, "Ala");
       const bob = await createCharacter(account, "Bob");
@@ -306,14 +375,23 @@ describe("POST /api/scenes (route integration)", () => {
         scenePrompt: SCENE_PROMPT,
       });
 
-      expect(status).toBe(422);
-      expect(body.error).toMatchObject({
-        kind: "no_matching_result",
-        message: `We couldn't get an image that keeps your characters' look after ${MAX_ATTEMPTS_PER_SCENE} tries. Try describing the scene differently.`,
-      });
+      expect(status).toBe(201);
+      expect(body.notice).toBe(EXHAUSTED_SEVERAL);
+      const scene = body.scene as SceneBody;
+      expect(scene).toMatchObject({ characterNames: ["Ala", "Bob"], verified: false, failedCharacters: ["Bob"] });
       expect(calls).toEqual({ generateCalls: MAX_ATTEMPTS_PER_SCENE, judgeCalls: 2 * MAX_ATTEMPTS_PER_SCENE });
-      expect(await countScenes(account)).toBe(0);
-      expect(await listSceneFiles(account)).toEqual([]);
+      expect(await countScenes(account)).toBe(1);
+      expect(await listSceneFiles(account)).toEqual([`${String(scene.id)}.png`]);
+      const { data: links, error: linksError } = await account.client
+        .from("scene_characters")
+        .select("character_id, position, verified")
+        .eq("scene_id", String(scene.id))
+        .order("position", { ascending: true });
+      expect(linksError).toBeNull();
+      expect(links).toEqual([
+        { character_id: ala.id, position: 0, verified: true },
+        { character_id: bob.id, position: 1, verified: false },
+      ]);
       const attempts = await listAttempts(account);
       expect(attempts.map((attempt) => attempt.status)).toEqual(Array(MAX_ATTEMPTS_PER_SCENE).fill("rejected"));
       for (const attempt of attempts) {
@@ -322,10 +400,6 @@ describe("POST /api/scenes (route integration)", () => {
           { name: "Bob", accepted: false, reasons: ["outfit: different outfit"] },
         ]);
       }
-      expect(consoleError).toHaveBeenCalledWith(
-        "[api/scenes] Scene generation failed",
-        expect.objectContaining({ kind: "no_matching_result", failedCharacters: ["Bob"] }),
-      );
     });
   });
 

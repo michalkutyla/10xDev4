@@ -220,6 +220,41 @@ describe("listScenes", () => {
     });
   });
 
+  // S-08: an unverified scene (last rejected image saved on exhaustion) has `verified = false` links for the
+  // characters the judge rejected; the gallery labels it and names them in link `position` order.
+  describe("verified and failedCharacters", () => {
+    let account: Account;
+    let verifiedId: string;
+    let unverifiedId: string;
+
+    beforeAll(async () => {
+      account = await signUp("verified");
+      const ala = await seedCharacter(account, "Ala");
+      const bob = await seedCharacter(account, "Bob");
+      const cyl = await seedCharacter(account, "Cyl");
+      verifiedId = await seedScene(account, { characterId: ala, createdAt: "2026-03-10T10:00:00Z" });
+      unverifiedId = await seedScene(account, { characterId: ala, createdAt: "2026-03-11T10:00:00Z" });
+      // Position 0 (Ala, from seedScene) stays verified; Bob and Cyl are inserted out of position order.
+      const { error } = await account.client.from("scene_characters").insert([
+        { scene_id: unverifiedId, character_id: cyl, position: 2, verified: false },
+        { scene_id: unverifiedId, character_id: bob, position: 1, verified: false },
+      ]);
+      if (error) throw error;
+    });
+
+    it("maps the links' verified flags to verified and failedCharacters", async () => {
+      const page = await listScenes(account.client);
+      const byId = new Map(page.scenes.map((scene) => [scene.id, scene]));
+
+      expect(byId.get(verifiedId)).toMatchObject({ characterNames: ["Ala"], verified: true, failedCharacters: [] });
+      expect(byId.get(unverifiedId)).toMatchObject({
+        characterNames: ["Ala", "Bob", "Cyl"],
+        verified: false,
+        failedCharacters: ["Bob", "Cyl"],
+      });
+    });
+  });
+
   describe("empty account", () => {
     it("returns no scenes and hasMore: false", async () => {
       const account = await signUp("empty");
