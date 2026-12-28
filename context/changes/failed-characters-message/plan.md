@@ -329,6 +329,106 @@ Move the E2E mock and specs to the streamed, labelled behavior. Record the delib
 
 ---
 
+## Phase 5: Every attempt visible and savable
+
+### Overview
+
+Scope extension decided by the human on 2026-12-28, after the Phase 1–4 manual checks passed. Every judged round's image is shown in the generator with its ✓/✗ verdict, and the user can save any rejected attempt to the gallery as a "Not verified" scene. This replaces Phase 1's automatic save of the last rejected image: on exhaustion nothing is saved unless the user chooses an attempt. An accepted round is still saved automatically, as it is today. Unsaved attempt files are deleted when the same user starts a later generation, if they are older than 24 h.
+
+### Changes Required:
+
+#### 1. Migration: attempt images
+
+**File**: `supabase/migrations/<timestamp>_scene_attempt_images.sql` _(new)_
+
+**Intent**: Let each attempt row point at its stored image, so a later save can find it and cleanup can remove it.
+
+**Contract**:
+- `scene_attempts.image_path text` (nullable): `<user_id>/attempts/<request_id>/<attempt_number>.<ext>`.
+- Add `image_path` to the column-level `grant update` on `scene_attempts` for `authenticated`.
+- New storage kind `attempts` in the `images` bucket. The existing first-segment policies already cover it, so no new policy is needed.
+- Header comment in the style of the earlier migrations.
+
+#### 2. Loop and service: store every judged image, stop auto-saving
+
+**Files**: `src/lib/services/sceneAttempts.ts`, `src/lib/services/scenes.ts`, `src/types.ts`
+
+**Intent**:
+- After each round's judges finish (accepted or rejected), upload the candidate to its attempts path and record `image_path` on the attempt row. An upload failure is logged and leaves `image_path` null; the round result is unchanged.
+- An accepted scene is saved as today (scene row, links, signed URL), with its file at `scenes/<sceneId>`. Copy it from the attempt file with Storage `copy`, or upload it as today; prefer whichever keeps cleanup unable to touch scene files.
+- On exhaustion, return `no_matching_result` again (no automatic scene). `lastRejected` and the auto-save branch are removed.
+- `onRound`'s `round_result` gains `attemptId` and `imageUrl` (a signed URL, same TTL as scenes; null when the upload failed).
+- Cleanup, best effort, at the start of `prepareSceneGeneration`: for the user's `scene_attempts` rows with `image_path` set and `created_at` older than 24 h, remove the files (bounded batch, e.g. 50) and set `image_path` to null. A failure is logged and never blocks the generation.
+
+**Contract**: `SceneStreamEvent.round_result` gains `attemptId: string` and `imageUrl: string | null`. The exhaustion `done` becomes `{ ok: false, error: { kind: "no_matching_result", message } }` again, with the word-for-word message.
+
+#### 3. Save-attempt route
+
+**File**: `src/pages/api/scenes/attempts/[id]/save.ts` _(new)_, service function in `src/lib/services/scenes.ts`
+
+**Intent**: Turn one of the user's stored attempts into a gallery scene.
+
+**Contract**:
+- `POST`, `prerender = false`, zod body `{ characterIds: uuid[1..5], scenePrompt }`; the client sends what it generated with.
+- The server loads the attempt under RLS (404 `attempt_not_found`). It must be `rejected`, with `image_path` set: an accepted attempt is already saved (409 `already_saved`), and a missing file is 410 `attempt_expired`.
+- The characters must resolve under RLS, and their names must equal the names in `character_results` (otherwise 400 `invalid_request`).
+- It copies the file to `scenes/<newId>` and inserts the scene and its links, with `verified` per character from `character_results` and positions in name order. It returns 201 `{ scene }` (`GeneratedSceneResult`, `verified: false`).
+- **Idempotent**: the new scene id is the attempt id, so a second save returns 409 `already_saved`.
+- Errors are JSON `{ error: { kind, message } }`, like the other routes.
+
+#### 4. Generator UI
+
+**Files**: `src/components/scenes/SceneGenerator.tsx`, `src/components/hooks/useSceneStream.ts`
+
+**Intent**:
+- An "Attempts" list grows with every `round_result`: a thumbnail, "Attempt n", ✓ Passed or ✗ Didn't pass with the per-character lines (already built in Phase 3), and for rejected attempts a "Save to gallery" button.
+- After a save the button becomes "Saved — Not verified" with a link to the gallery.
+- The accepted scene stays the main result, as today.
+- On exhaustion, the message tells the user they can save one of the attempts below.
+
+**Contract**: The buttons are reachable with `getByRole("button", { name: /Save attempt n to gallery/ })`. The live region stays short. Labels are text, not colour.
+
+#### 5. Tests and docs
+
+**Files**:
+- `tests/scene-attempts.test.ts`
+- `tests/scenes-route.test.ts`
+- `tests/scene-attempt-save.test.ts` _(new)_
+- `tests/isolation.test.ts`
+- `tests/support/route-harness.ts`
+- `tests/e2e/scene-exhaustion-saves-unverified.spec.ts` (rename to `scene-exhaustion-save-attempt.spec.ts`)
+- `tests/e2e/scene-unverified-character.spec.ts`
+- `docs/reference/contract-surfaces.md`
+- `context/foundation/prd-v2.md` (update the 2026-12-28 note)
+
+**Intent**: Cover:
+- the image upload per judged round and `image_path` on the row, with an upload failure not failing the round;
+- no automatic scene on exhaustion (word-for-word message);
+- the save route: happy path with per-character `verified`, 404, 409 accepted, 409 twice, 410 expired, and a name mismatch giving 400;
+- cleanup removes only the user's own files older than 24 h and nulls `image_path`;
+- isolation: B cannot read or save A's attempt and cannot read A's `attempts/` files.
+
+E2E: exhaustion shows three attempts, saving attempt 2 puts a "Not verified" scene in the gallery, and no scene is saved before the click. The per-character spec saves the rejected attempt and checks the label. Document the new column, file kind and route, and amend the PRD note: unverified scenes enter the gallery only when the user saves them.
+
+### Success Criteria:
+
+#### Automated Verification:
+
+- Migration applies on the local DB: `npx supabase migration up --local`
+- Full test suite passes: `npm test`
+- E2E suite passes: `npx playwright test`
+- Lint passes: `npm run lint`
+- Type check passes: `npx astro sync && npx astro check`
+- Production build succeeds: `npm run build`
+
+#### Manual Verification:
+
+- Local dev with the real provider: every round's image appears with ✓/✗, a rejected attempt can be saved and shows "Not verified" in the gallery, and an exhaustion without a click saves nothing
+
+**Implementation Note**: Production rollout needs the human to run this migration (and Phase 1's) before `wrangler deploy`.
+
+---
+
 ## Testing Strategy
 
 ### Unit Tests:
@@ -385,7 +485,7 @@ Move the E2E mock and specs to the streamed, labelled behavior. Record the delib
 
 #### Manual
 
-- [ ] 1.6 Three judge rejections on local dev save a scene with `verified=false` only for the failed characters
+- [x] 1.6 Three judge rejections on local dev save a scene with `verified=false` only for the failed characters
 
 ### Phase 2: Progress stream from POST /api/scenes
 
@@ -398,7 +498,7 @@ Move the E2E mock and specs to the streamed, labelled behavior. Record the delib
 
 #### Manual
 
-- [ ] 2.5 `curl -N` on local dev prints round events live before `done`
+- [x] 2.5 `curl -N` on local dev prints round events live before `done`
 
 ### Phase 3: Generator status and "Not verified" labels
 
@@ -411,20 +511,35 @@ Move the E2E mock and specs to the streamed, labelled behavior. Record the delib
 
 #### Manual
 
-- [ ] 3.5 2 real characters: rounds appear live with ✓/✗; an accepted scene shows without a label
-- [ ] 3.6 Exhaustion shows the last image as "Not verified" in the generator and the gallery; delete works
-- [ ] 3.7 1-character accepted generation looks as before, apart from the round status
+- [x] 3.5 2 real characters: rounds appear live with ✓/✗; an accepted scene shows without a label
+- [x] 3.6 Exhaustion shows the last image as "Not verified" in the generator and the gallery; delete works
+- [x] 3.7 1-character accepted generation looks as before, apart from the round status
 
 ### Phase 4: Browser tests and the rule change
 
 #### Automated
 
-- [x] 4.1 E2E suite passes, including the reworked exhaustion spec and the new per-character spec: `npx playwright test`
-- [x] 4.2 Full test suite passes: `npm test`
-- [x] 4.3 Lint passes: `npm run lint`
-- [x] 4.4 Type check passes: `npx astro sync && npx astro check`
-- [x] 4.5 Production build succeeds: `npm run build`
+- [x] 4.1 E2E suite passes, including the reworked exhaustion spec and the new per-character spec: `npx playwright test` — 794549a
+- [x] 4.2 Full test suite passes: `npm test` — 794549a
+- [x] 4.3 Lint passes: `npm run lint` — 794549a
+- [x] 4.4 Type check passes: `npx astro sync && npx astro check` — 794549a
+- [x] 4.5 Production build succeeds: `npm run build` — 794549a
 
 #### Manual
 
-- [ ] 4.6 PRD and roadmap notes read correctly and match the shipped behavior
+- [x] 4.6 PRD and roadmap notes read correctly and match the shipped behavior
+
+### Phase 5: Every attempt visible and savable
+
+#### Automated
+
+- [ ] 5.1 Migration applies on the local DB: `npx supabase migration up --local`
+- [ ] 5.2 Full test suite passes: `npm test`
+- [ ] 5.3 E2E suite passes: `npx playwright test`
+- [ ] 5.4 Lint passes: `npm run lint`
+- [ ] 5.5 Type check passes: `npx astro sync && npx astro check`
+- [ ] 5.6 Production build succeeds: `npm run build`
+
+#### Manual
+
+- [ ] 5.7 Real provider: every round's image appears with ✓/✗; a rejected attempt saves as "Not verified"; exhaustion without a click saves nothing
