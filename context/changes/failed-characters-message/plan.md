@@ -391,10 +391,10 @@ Move the E2E mock and specs to the streamed, labelled behavior. Record the delib
 
 #### Automated
 
-- [x] 2.1 Full test suite passes: `npm test`
-- [x] 2.2 Lint passes: `npm run lint`
-- [x] 2.3 Type check passes: `npx astro sync && npx astro check`
-- [x] 2.4 Production build succeeds: `npm run build`
+- [x] 2.1 Full test suite passes: `npm test` — ff6ed19
+- [x] 2.2 Lint passes: `npm run lint` — ff6ed19
+- [x] 2.3 Type check passes: `npx astro sync && npx astro check` — ff6ed19
+- [x] 2.4 Production build succeeds: `npm run build` — ff6ed19
 
 #### Manual
 
@@ -404,10 +404,10 @@ Move the E2E mock and specs to the streamed, labelled behavior. Record the delib
 
 #### Automated
 
-- [ ] 3.1 Full test suite passes: `npm test`
-- [ ] 3.2 Lint passes: `npm run lint`
-- [ ] 3.3 Type check passes: `npx astro sync && npx astro check`
-- [ ] 3.4 Production build succeeds: `npm run build`
+- [x] 3.1 Full test suite passes: `npm test`
+- [x] 3.2 Lint passes: `npm run lint`
+- [x] 3.3 Type check passes: `npx astro sync && npx astro check`
+- [x] 3.4 Production build succeeds: `npm run build`
 
 #### Manual
 
