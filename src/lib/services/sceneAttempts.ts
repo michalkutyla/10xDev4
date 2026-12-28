@@ -112,6 +112,16 @@ export type VerifiedGenerationResult =
       lastRejected?: RejectedCandidate;
     };
 
+/**
+ * Whether the user's attempts in the rolling daily window have reached `DAILY_ATTEMPT_LIMIT`. Checked before every
+ * round, and once before the route opens its progress stream (S-08) so an exhausted budget is still a plain 429.
+ * Throws when the count fails.
+ */
+export async function dailyLimitReached(attempts: AttemptStore, now: Date): Promise<boolean> {
+  const since = new Date(now.getTime() - DAILY_ATTEMPT_WINDOW_HOURS * 60 * 60 * 1000);
+  return (await attempts.countSince(since)) >= DAILY_ATTEMPT_LIMIT;
+}
+
 /** Sum of the non-null costs, or `null` when every cost is null. */
 function sumKnownCosts(costs: (number | null)[]): number | null {
   const known = costs.filter((cost): cost is number => cost !== null);
@@ -212,8 +222,7 @@ export async function runVerifiedGeneration(
     // 1. Daily cap, then 2. the counted row; no paid call happens without both.
     let attemptId: string;
     try {
-      const since = new Date(deps.now().getTime() - DAILY_ATTEMPT_WINDOW_HOURS * 60 * 60 * 1000);
-      if ((await deps.attempts.countSince(since)) >= DAILY_ATTEMPT_LIMIT) {
+      if (await dailyLimitReached(deps.attempts, deps.now())) {
         return result("daily_limit");
       }
       attemptId = await deps.attempts.start({

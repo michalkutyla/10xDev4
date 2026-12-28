@@ -2,6 +2,9 @@
 // Supabase, with OpenRouter stubbed at the `fetch` edge (see `tests/support/route-harness.ts`).
 // The positive control runs first and proves the harness really writes a row, a file and attempt rows, so later
 // "no row / no file / zero calls" assertions cannot pass vacuously.
+// S-08 (context/changes/failed-characters-message/plan.md, Phase 2): refusals before any paid call stay JSON with
+// their status; everything after them is a 200 NDJSON stream whose single, last `done` event is the result. The
+// assertions below keep their meaning; only the envelope moved from the JSON body to `done`.
 
 import type { User } from "@supabase/supabase-js";
 import type { APIContext } from "astro";
@@ -9,14 +12,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { DAILY_ATTEMPT_LIMIT, DAILY_ATTEMPT_WINDOW_HOURS, MAX_ATTEMPTS_PER_SCENE } from "../src/lib/scenes-constants";
 import { MAX_SCENE_CHARACTERS } from "../src/lib/services/ai/imageGenerator";
+import type { GeneratedSceneResult, SceneStreamEvent } from "../src/types";
 import {
   type Account,
   callScenesRoute,
   countScenes,
   createAccount,
   createCharacter,
+  type DoneEvent,
   listAttempts,
   listSceneFiles,
+  readRouteResponse,
+  type RouteResult,
   seedAttempts,
   stubOpenRouter,
 } from "./support/route-harness";
@@ -26,12 +33,48 @@ const SCENE_PROMPT = "Bartek drinks coffee at the kitchen table";
 const EXHAUSTED_ONE = `We couldn't get an image that keeps your character's look after ${MAX_ATTEMPTS_PER_SCENE} tries. Try describing the scene differently.`;
 const EXHAUSTED_SEVERAL = `We couldn't get an image that keeps your characters' look after ${MAX_ATTEMPTS_PER_SCENE} tries. Try describing the scene differently.`;
 
-interface SceneBody {
-  id?: string;
-  imageUrl?: string | null;
-  characterNames?: string[];
-  verified?: boolean;
-  failedCharacters?: string[];
+/** The stream envelope holds: 200, no JSON body, exactly one `done`, and it is the last line. */
+function expectDone(result: RouteResult): DoneEvent {
+  expect(result.status).toBe(200);
+  expect(result.body).toBeNull();
+  expect(result.events.filter((event) => event.type === "done")).toHaveLength(1);
+  expect(result.events.at(-1)?.type).toBe("done");
+  if (!result.done) throw new Error("The stream ended without a done event");
+  return result.done;
+}
+
+/** A successful `done`: the saved scene, plus the notice of an unverified one. */
+function expectScene(result: RouteResult): { scene: GeneratedSceneResult; done: DoneEvent & { ok: true } } {
+  const done = expectDone(result);
+  if (!done.ok) throw new Error(`Expected a scene, got ${JSON.stringify(done.error)}`);
+  return { scene: done.scene, done };
+}
+
+/** A failed `done`'s error. */
+function expectStreamError(result: RouteResult): { kind: string; message: string } {
+  const done = expectDone(result);
+  if (done.ok) throw new Error("Expected an error, got a scene");
+  return done.error;
+}
+
+/** The event sequence in short form, e.g. `["started 1/3", "result 1 rejected", "done"]`. */
+function eventTrail(events: SceneStreamEvent[]): string[] {
+  return events.map((event) => {
+    if (event.type === "round_started") return `started ${event.attempt}/${event.maxAttempts}`;
+    if (event.type === "round_result") return `result ${event.attempt} ${event.status}`;
+    return "done";
+  });
+}
+
+/** `MAX_ATTEMPTS_PER_SCENE` rounds that all end with `status`, then `done`. */
+function everyRound(status: string, rounds = MAX_ATTEMPTS_PER_SCENE): string[] {
+  return [
+    ...Array.from({ length: rounds }, (_, index) => [
+      `started ${index + 1}/${MAX_ATTEMPTS_PER_SCENE}`,
+      `result ${index + 1} ${status}`,
+    ]).flat(),
+    "done",
+  ];
 }
 
 /** A fresh account that owns the test character. */
@@ -59,26 +102,35 @@ describe("POST /api/scenes (route integration)", () => {
     const character = await createCharacter(account, CHARACTER_NAME);
     const calls = stubOpenRouter({ generate: "image", judge: "accept" });
 
-    const { status, body } = await callScenesRoute(account, {
+    const result = await callScenesRoute(account, {
       characterIds: [character.id],
       scenePrompt: SCENE_PROMPT,
     });
 
-    expect(status).toBe(200);
-    const scene = body.scene as SceneBody;
+    const { scene, done } = expectScene(result);
+    expect(result.events).toEqual([
+      { type: "round_started", attempt: 1, maxAttempts: MAX_ATTEMPTS_PER_SCENE },
+      {
+        type: "round_result",
+        attempt: 1,
+        status: "accepted",
+        characters: [{ name: CHARACTER_NAME, accepted: true, reasons: [] }],
+      },
+      done,
+    ]);
     expect(scene.id).toEqual(expect.any(String));
     expect(scene.imageUrl).toEqual(expect.any(String));
     expect(scene.characterNames).toEqual([CHARACTER_NAME]);
     expect(scene).toMatchObject({ verified: true, failedCharacters: [] });
-    expect(body).not.toHaveProperty("notice");
+    expect(done).not.toHaveProperty("notice");
     expect(await countScenes(account)).toBe(1);
     const { data: links, error: linksError } = await account.client
       .from("scene_characters")
       .select("scene_id, position, verified, characters!scene_characters_character_id_owner_id_fkey(name)")
-      .eq("scene_id", String(scene.id));
+      .eq("scene_id", scene.id);
     expect(linksError).toBeNull();
     expect(links).toEqual([{ scene_id: scene.id, position: 0, verified: true, characters: { name: CHARACTER_NAME } }]);
-    expect(await listSceneFiles(account)).toEqual([`${String(scene.id)}.png`]);
+    expect(await listSceneFiles(account)).toEqual([`${scene.id}.png`]);
     expect(calls).toEqual({ generateCalls: 1, judgeCalls: 1 });
     expect((await listAttempts(account)).map((attempt) => attempt.status)).toEqual(["accepted"]);
     expect((await listAttempts(account))[0]?.character_results).toEqual([
@@ -89,13 +141,14 @@ describe("POST /api/scenes (route integration)", () => {
   it("rejects an anonymous request with 401 and makes no provider call", async () => {
     const calls = stubOpenRouter();
 
-    const { status, body } = await callScenesRoute(null, {
+    const { status, body, events } = await callScenesRoute(null, {
       characterIds: [crypto.randomUUID()],
       scenePrompt: SCENE_PROMPT,
     });
 
     expect(status).toBe(401);
-    expect(body.error).toMatchObject({ kind: "unauthorized" });
+    expect(body?.error).toMatchObject({ kind: "unauthorized" });
+    expect(events).toEqual([]);
     expect(calls).toEqual({ generateCalls: 0, judgeCalls: 0 });
   });
 
@@ -103,29 +156,31 @@ describe("POST /api/scenes (route integration)", () => {
   // Assert `error.kind`, not the status: 429 is shared with the provider `rate_limit` mapping.
   describe("daily attempt limit", () => {
     it("blocks at the limit before any paid call", async () => {
-      // Regression: the cap bypassed, or checked after the generate call.
+      // Regression: the cap bypassed, or checked after the generate call. Checked before the stream (S-08): JSON 429.
       const { account, characterId } = await accountWithCharacter("daily-at-limit");
       await seedAttempts(account, DAILY_ATTEMPT_LIMIT);
       const calls = stubOpenRouter({ generate: "image", judge: "accept" });
 
-      const { status, body } = await generateSceneFor(account, characterId);
+      const { status, body, events } = await generateSceneFor(account, characterId);
 
       expect(status).toBe(429);
-      expect(body.error).toMatchObject({ kind: "daily_limit" });
+      expect(body?.error).toMatchObject({ kind: "daily_limit" });
+      expect(events).toEqual([]);
       expect(calls).toEqual({ generateCalls: 0, judgeCalls: 0 });
       expect(await listAttempts(account)).toHaveLength(DAILY_ATTEMPT_LIMIT);
     });
 
     it("stops mid-request when the limit is reached (boundary: limit - 2)", async () => {
       // Regression: an off-by-one in `>=` or in the window maths. Rounds 1-2 run, the round-3 check fires.
+      // The stream is already open by then, so the limit arrives in `done` (S-08).
       const { account, characterId } = await accountWithCharacter("daily-boundary");
       await seedAttempts(account, DAILY_ATTEMPT_LIMIT - 2);
       const calls = stubOpenRouter({ generate: "image", judge: "reject" });
 
-      const { status, body } = await generateSceneFor(account, characterId);
+      const result = await generateSceneFor(account, characterId);
 
-      expect(status).toBe(429);
-      expect(body.error).toMatchObject({ kind: "daily_limit" });
+      expect(expectStreamError(result)).toMatchObject({ kind: "daily_limit" });
+      expect(eventTrail(result.events)).toEqual(everyRound("rejected", 2));
       expect(calls).toEqual({ generateCalls: 2, judgeCalls: 2 });
       expect(await listAttempts(account)).toHaveLength(DAILY_ATTEMPT_LIMIT);
     });
@@ -137,10 +192,9 @@ describe("POST /api/scenes (route integration)", () => {
       const { account, characterId } = await accountWithCharacter("daily-own");
       const calls = stubOpenRouter({ generate: "image", judge: "accept" });
 
-      const { status, body } = await generateSceneFor(account, characterId);
+      const { scene } = expectScene(await generateSceneFor(account, characterId));
 
-      expect(status).toBe(200);
-      expect((body.scene as { id?: string }).id).toEqual(expect.any(String));
+      expect(scene.id).toEqual(expect.any(String));
       expect(calls).toEqual({ generateCalls: 1, judgeCalls: 1 });
     });
 
@@ -151,10 +205,9 @@ describe("POST /api/scenes (route integration)", () => {
       await seedAttempts(account, DAILY_ATTEMPT_LIMIT, outsideWindow);
       const calls = stubOpenRouter({ generate: "image", judge: "accept" });
 
-      const { status, body } = await generateSceneFor(account, characterId);
+      const { scene } = expectScene(await generateSceneFor(account, characterId));
 
-      expect(status).toBe(200);
-      expect((body.scene as { id?: string }).id).toEqual(expect.any(String));
+      expect(scene.id).toEqual(expect.any(String));
       expect(calls).toEqual({ generateCalls: 1, judgeCalls: 1 });
     });
   });
@@ -167,12 +220,12 @@ describe("POST /api/scenes (route integration)", () => {
       const { account, characterId } = await accountWithCharacter("cap-rejects");
       const calls = stubOpenRouter({ generate: "image", judge: "reject" });
 
-      const { status, body } = await generateSceneFor(account, characterId);
+      const result = await generateSceneFor(account, characterId);
 
       // S-08 changes the outcome deliberately (context/changes/failed-characters-message/plan.md, Phase 1): the
       // last rejected image is saved as an unverified scene. The cap itself is what this test guards.
-      expect(status).toBe(201);
-      expect(body.scene).toMatchObject({ verified: false });
+      expect(expectScene(result).scene).toMatchObject({ verified: false });
+      expect(eventTrail(result.events)).toEqual(everyRound("rejected"));
       expect(calls).toEqual({ generateCalls: MAX_ATTEMPTS_PER_SCENE, judgeCalls: MAX_ATTEMPTS_PER_SCENE });
     });
 
@@ -181,10 +234,19 @@ describe("POST /api/scenes (route integration)", () => {
       const { account, characterId } = await accountWithCharacter("cap-upstream");
       const calls = stubOpenRouter({ generate: { status: 500 } });
 
-      const { status, body } = await generateSceneFor(account, characterId);
+      const result = await generateSceneFor(account, characterId);
 
-      expect(status).toBe(502);
-      expect(body.error).toMatchObject({ kind: "generation_failed" });
+      expect(expectStreamError(result)).toMatchObject({ kind: "generation_failed" });
+      expect(eventTrail(result.events)).toEqual(everyRound("failed"));
+      expect(result.events.filter((event) => event.type === "round_result")).toEqual(
+        Array.from({ length: MAX_ATTEMPTS_PER_SCENE }, (_, index) => ({
+          type: "round_result",
+          attempt: index + 1,
+          status: "failed",
+          characters: [],
+          errorKind: "upstream",
+        })),
+      );
       expect(calls).toEqual({ generateCalls: MAX_ATTEMPTS_PER_SCENE, judgeCalls: 0 });
       expect(await attemptStatuses(account)).toEqual(Array(MAX_ATTEMPTS_PER_SCENE).fill("failed"));
     });
@@ -194,11 +256,12 @@ describe("POST /api/scenes (route integration)", () => {
       const { account, characterId } = await accountWithCharacter("cap-rate-limit");
       const calls = stubOpenRouter({ generate: { status: 429 } });
 
-      const { status, body } = await generateSceneFor(account, characterId);
+      const result = await generateSceneFor(account, characterId);
 
-      expect(status).toBe(429);
-      expect(body.error).toMatchObject({ kind: "rate_limit" });
-      expect(body.error).not.toMatchObject({ kind: "daily_limit" });
+      const error = expectStreamError(result);
+      expect(error).toMatchObject({ kind: "rate_limit" });
+      expect(error).not.toMatchObject({ kind: "daily_limit" });
+      expect(eventTrail(result.events)).toEqual(everyRound("failed", 1));
       expect(calls).toEqual({ generateCalls: 1, judgeCalls: 0 });
       expect(await attemptStatuses(account)).toEqual(["failed"]);
     });
@@ -212,12 +275,17 @@ describe("POST /api/scenes (route integration)", () => {
       const { account, characterId } = await accountWithCharacter("exhausted");
       stubOpenRouter({ generate: "image", judge: "reject" });
 
-      const { status, body } = await generateSceneFor(account, characterId);
+      const result = await generateSceneFor(account, characterId);
 
-      expect(status).toBe(201);
-      expect(body).not.toHaveProperty("error");
-      expect(body.notice).toBe(EXHAUSTED_ONE);
-      const scene = body.scene as SceneBody;
+      const { scene, done } = expectScene(result);
+      expect(done).not.toHaveProperty("error");
+      expect(done.notice).toBe(EXHAUSTED_ONE);
+      expect(eventTrail(result.events)).toEqual(everyRound("rejected"));
+      for (const event of result.events.filter((line) => line.type === "round_result")) {
+        expect(event.characters).toEqual([
+          { name: CHARACTER_NAME, accepted: false, reasons: ["outfit: different outfit"] },
+        ]);
+      }
       expect(scene).toMatchObject({
         characterNames: [CHARACTER_NAME],
         verified: false,
@@ -225,23 +293,33 @@ describe("POST /api/scenes (route integration)", () => {
         imageUrl: expect.any(String) as unknown,
       });
       expect(await countScenes(account)).toBe(1);
-      expect(await listSceneFiles(account)).toEqual([`${String(scene.id)}.png`]);
+      expect(await listSceneFiles(account)).toEqual([`${scene.id}.png`]);
       const { data: links, error: linksError } = await account.client
         .from("scene_characters")
         .select("character_id, position, verified")
-        .eq("scene_id", String(scene.id));
+        .eq("scene_id", scene.id);
       expect(linksError).toBeNull();
       expect(links).toEqual([{ character_id: characterId, position: 0, verified: false }]);
       expect(await attemptStatuses(account)).toEqual(Array(MAX_ATTEMPTS_PER_SCENE).fill("rejected"));
     });
 
-    it("keeps the 422 no_matching_result message word for word when no round produced an image", async () => {
+    it("keeps the no_matching_result message word for word when no round produced an image", async () => {
       // The real loop reaches no_matching_result only after a rejected round (which now always carries an image),
-      // so the service outcome is replaced here to pin the route's mapping of the no-image case.
+      // so the service outcome is replaced here to pin the route's mapping of the no-image case (formerly a 422;
+      // inside the stream since S-08 Phase 2).
       vi.resetModules();
       vi.doMock("../src/lib/services/scenes", async (importOriginal) => ({
         ...(await importOriginal<typeof import("../src/lib/services/scenes")>()),
-        generateSceneForCharacter: () =>
+        prepareSceneGeneration: () =>
+          Promise.resolve({
+            ok: true,
+            prepared: {
+              prompt: SCENE_PROMPT,
+              characters: [{ id: crypto.randomUUID(), name: CHARACTER_NAME, image_path: "unused.png" }],
+              sceneCharacters: [],
+            },
+          }),
+        runSceneGeneration: () =>
           Promise.resolve({
             ok: false,
             kind: "no_matching_result",
@@ -264,11 +342,13 @@ describe("POST /api/scenes (route integration)", () => {
           cookies: { set: () => undefined },
         } as unknown as APIContext;
 
-        const response = await POST(context);
-        const body = (await response.json()) as Record<string, unknown>;
+        const result = await readRouteResponse(await POST(context));
 
-        expect(response.status).toBe(422);
-        expect(body).toEqual({ error: { kind: "no_matching_result", message: EXHAUSTED_ONE } });
+        expect(expectDone(result)).toEqual({
+          type: "done",
+          ok: false,
+          error: { kind: "no_matching_result", message: EXHAUSTED_ONE },
+        });
       } finally {
         vi.doUnmock("../src/lib/services/scenes");
         vi.resetModules();
@@ -305,9 +385,15 @@ describe("POST /api/scenes (route integration)", () => {
       // generate is also judged (rejected). Both relations hold in every interleaving.
       expect(calls.generateCalls).toBe(rows - seeded);
       expect(calls.judgeCalls).toBe(calls.generateCalls);
-      for (const { status, body } of responses) {
-        expect(status).toBe(429);
-        expect(body.error).toMatchObject({ kind: "daily_limit" });
+      // A request whose pre-stream check already saw the limit gets a JSON 429; one that passed it ends its stream
+      // with `daily_limit` in `done` (S-08). Either way the outcome is the daily limit.
+      for (const result of responses) {
+        if (result.body) {
+          expect(result.status).toBe(429);
+          expect(result.body.error).toMatchObject({ kind: "daily_limit" });
+        } else {
+          expect(expectStreamError(result)).toMatchObject({ kind: "daily_limit" });
+        }
       }
       expect(await countScenes(account)).toBe(0);
     });
@@ -329,13 +415,13 @@ describe("POST /api/scenes (route integration)", () => {
         },
       });
 
-      const { status, body } = await callScenesRoute(account, {
+      const result = await callScenesRoute(account, {
         characterIds: [zosia.id, adam.id],
         scenePrompt: SCENE_PROMPT,
       });
 
-      expect(status).toBe(200);
-      const scene = body.scene as SceneBody;
+      const { scene } = expectScene(result);
+      expect(eventTrail(result.events)).toEqual(everyRound("accepted", 1));
       expect(scene.characterNames).toEqual(["Adam", "zosia"]);
       expect(scene).toMatchObject({ verified: true, failedCharacters: [] });
       expect(calls).toEqual({ generateCalls: 1, judgeCalls: 2 });
@@ -344,7 +430,7 @@ describe("POST /api/scenes (route integration)", () => {
       const { data: links, error: linksError } = await account.client
         .from("scene_characters")
         .select("character_id, position")
-        .eq("scene_id", String(scene.id))
+        .eq("scene_id", scene.id)
         .order("position", { ascending: true });
       expect(linksError).toBeNull();
       expect(links).toEqual([
@@ -370,22 +456,29 @@ describe("POST /api/scenes (route integration)", () => {
         judge: (_call, characterName) => (characterName === "Bob" ? "reject" : "accept"),
       });
 
-      const { status, body } = await callScenesRoute(account, {
+      const result = await callScenesRoute(account, {
         characterIds: [ala.id, bob.id],
         scenePrompt: SCENE_PROMPT,
       });
 
-      expect(status).toBe(201);
-      expect(body.notice).toBe(EXHAUSTED_SEVERAL);
-      const scene = body.scene as SceneBody;
+      const { scene, done } = expectScene(result);
+      expect(done.notice).toBe(EXHAUSTED_SEVERAL);
+      expect(eventTrail(result.events)).toEqual(everyRound("rejected"));
+      // Each round reports every character's verdict, with the failed feature and its evidence.
+      for (const event of result.events.filter((line) => line.type === "round_result")) {
+        expect(event.characters).toEqual([
+          { name: "Ala", accepted: true, reasons: [] },
+          { name: "Bob", accepted: false, reasons: ["outfit: different outfit"] },
+        ]);
+      }
       expect(scene).toMatchObject({ characterNames: ["Ala", "Bob"], verified: false, failedCharacters: ["Bob"] });
       expect(calls).toEqual({ generateCalls: MAX_ATTEMPTS_PER_SCENE, judgeCalls: 2 * MAX_ATTEMPTS_PER_SCENE });
       expect(await countScenes(account)).toBe(1);
-      expect(await listSceneFiles(account)).toEqual([`${String(scene.id)}.png`]);
+      expect(await listSceneFiles(account)).toEqual([`${scene.id}.png`]);
       const { data: links, error: linksError } = await account.client
         .from("scene_characters")
         .select("character_id, position, verified")
-        .eq("scene_id", String(scene.id))
+        .eq("scene_id", scene.id)
         .order("position", { ascending: true });
       expect(linksError).toBeNull();
       expect(links).toEqual([
@@ -415,7 +508,7 @@ describe("POST /api/scenes (route integration)", () => {
       });
 
       expect(status).toBe(404);
-      expect(body.error).toMatchObject({ kind: "character_not_found" });
+      expect(body?.error).toMatchObject({ kind: "character_not_found" });
       expect(calls).toEqual({ generateCalls: 0, judgeCalls: 0 });
       expect(await listAttempts(account)).toEqual([]);
     });
@@ -432,7 +525,7 @@ describe("POST /api/scenes (route integration)", () => {
       });
 
       expect(status).toBe(404);
-      expect(body.error).toMatchObject({ kind: "character_not_found" });
+      expect(body?.error).toMatchObject({ kind: "character_not_found" });
       expect(calls).toEqual({ generateCalls: 0, judgeCalls: 0 });
       expect(await countScenes(account)).toBe(0);
     });
@@ -455,8 +548,8 @@ describe("POST /api/scenes (route integration)", () => {
       const { status, body } = await callScenesRoute(account, { characterIds: ids(), scenePrompt: SCENE_PROMPT });
 
       expect(status).toBe(400);
-      expect(body.error).toMatchObject({ kind: "invalid_request" });
-      expect((body.error as { fields?: Record<string, unknown> }).fields?.characterIds).toEqual(expect.any(Array));
+      expect(body?.error).toMatchObject({ kind: "invalid_request" });
+      expect((body?.error as { fields?: Record<string, unknown> }).fields?.characterIds).toEqual(expect.any(Array));
       expect(calls).toEqual({ generateCalls: 0, judgeCalls: 0 });
     });
 
@@ -471,7 +564,7 @@ describe("POST /api/scenes (route integration)", () => {
       });
 
       expect(status).toBe(400);
-      expect(body.error).toMatchObject({ kind: "invalid_request" });
+      expect(body?.error).toMatchObject({ kind: "invalid_request" });
       expect(calls).toEqual({ generateCalls: 0, judgeCalls: 0 });
     });
   });
@@ -491,17 +584,45 @@ describe("POST /api/scenes (route integration)", () => {
         },
       });
 
-      const { status, body } = await callScenesRoute(
+      const result = await callScenesRoute(
         account,
         { characterIds: [characterId], scenePrompt: SCENE_PROMPT },
-        controller.signal,
+        { signal: controller.signal },
       );
 
-      expect(status).toBe(499);
-      expect(body.error).toMatchObject({ kind: "aborted" });
+      expect(expectStreamError(result)).toMatchObject({ kind: "aborted" });
+      expect(eventTrail(result.events)).toEqual(everyRound("rejected", 1));
       expect(calls).toEqual({ generateCalls: 1, judgeCalls: 1 });
       expect(await countScenes(account)).toBe(0);
       expect((await listAttempts(account)).map((attempt) => attempt.status)).toEqual(["rejected"]);
+    });
+
+    it("makes no further generate call once the client cancels the stream during round 1", async () => {
+      // S-08: closing the tab now cancels the response stream; that must abort the loop's signal just as a closed
+      // request does. Regression: the stream's cancel not wired to the signal, so all rounds keep running unread.
+      const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const { account, characterId } = await accountWithCharacter("cancelled");
+      // The delay keeps round 1 in flight while the cancel lands.
+      const calls = stubOpenRouter({ generate: "image", judge: "reject", generateDelayMs: 50 });
+
+      const result = await callScenesRoute(
+        account,
+        { characterIds: [characterId], scenePrompt: SCENE_PROMPT },
+        { cancelOn: (event) => event.type === "round_started" },
+      );
+
+      expect(result.status).toBe(200);
+      expect(eventTrail(result.events)).toEqual([`started 1/${MAX_ATTEMPTS_PER_SCENE}`]);
+      // The loop runs on after the reader left; it ends (and logs) once the next round's abort check fires.
+      await vi.waitFor(() => {
+        expect(errorSpy).toHaveBeenCalledWith(
+          "[api/scenes] Scene generation failed",
+          expect.objectContaining({ kind: "aborted", attempts: 1 }),
+        );
+      });
+      expect(calls).toEqual({ generateCalls: 1, judgeCalls: 1 });
+      expect(await countScenes(account)).toBe(0);
+      expect(await listAttempts(account)).toHaveLength(1);
     });
   });
 });

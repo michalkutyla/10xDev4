@@ -1,5 +1,8 @@
-// S-02, S-06: generate a scene with 1-5 of the user's characters (JSON in, JSON out; called by the /scenes island).
-// S-08: when the attempt limit runs out, the last rejected image comes back as an unverified scene (201, `notice`).
+// S-02, S-06: generate a scene with 1-5 of the user's characters (JSON in; called by the /scenes island).
+// S-08: refusals found before any paid call (validation, auth, configuration, characters, references, daily budget)
+// stay plain JSON with their status. After them the answer is a 200 NDJSON stream (`SceneStreamEvent` lines):
+// `round_started` / `round_result` per round, then exactly one `done` with the scene (verified or not) or the error.
+// When the attempt limit runs out, the last rejected image comes back as an unverified scene with a `notice`.
 
 import type { APIRoute } from "astro";
 import { OPENROUTER_API_KEY, OPENROUTER_BASE_URL } from "astro:env/server";
@@ -7,41 +10,46 @@ import { z } from "zod";
 
 import { createClient } from "@/lib/supabase";
 import { AiProviderError, type AiErrorKind } from "@/lib/services/ai/openrouter";
+import { MAX_ATTEMPTS_PER_SCENE } from "@/lib/scenes-constants";
+import type { RoundEvent } from "@/lib/services/sceneAttempts";
 import {
-  generateSceneForCharacter,
   generateSceneSchema,
   noMatchingResultMessage,
+  prepareSceneGeneration,
+  runSceneGeneration,
   type GenerateSceneErrorKind,
+  type PreparedScene,
 } from "@/lib/services/scenes";
-import type { GeneratedSceneResult } from "@/types";
+import type { GeneratedSceneResult, SceneStreamEvent } from "@/types";
 
 export const prerender = false;
 
 const GENERATION_FAILED_MESSAGE = "Could not generate the scene. Please try again.";
 const SAVE_FAILED_MESSAGE = "Could not save the scene. Please try again.";
+const INTERNAL_MESSAGE = "Something went wrong. Please try again.";
 
-const PROVIDER_ERRORS: Record<AiErrorKind, { status: number; kind: string; message: string }> = {
+// Provider errors only surface after the stream opened, inside `done`, so they carry no HTTP status.
+const PROVIDER_ERRORS: Record<AiErrorKind, { kind: string; message: string }> = {
   content_filtered: {
-    status: 422,
     kind: "content_filtered",
     message: "The scene description was rejected by the content filter. Try describing it differently.",
   },
   rate_limit: {
-    status: 429,
     kind: "rate_limit",
     message: "Too many requests to the image service. Please wait a moment and try again.",
   },
-  timeout: { status: 504, kind: "timeout", message: "Generating the scene took too long. Please try again." },
-  auth: { status: 502, kind: "generation_failed", message: GENERATION_FAILED_MESSAGE },
-  upstream: { status: 502, kind: "generation_failed", message: GENERATION_FAILED_MESSAGE },
-  bad_response: { status: 502, kind: "generation_failed", message: GENERATION_FAILED_MESSAGE },
+  timeout: { kind: "timeout", message: "Generating the scene took too long. Please try again." },
+  auth: { kind: "generation_failed", message: GENERATION_FAILED_MESSAGE },
+  upstream: { kind: "generation_failed", message: GENERATION_FAILED_MESSAGE },
+  bad_response: { kind: "generation_failed", message: GENERATION_FAILED_MESSAGE },
   // Reachable only if a reference count slips past `generateSceneSchema` (1-MAX_SCENE_CHARACTERS ids, all resolved);
   // a programming error, so a generic failure.
-  invalid_request: { status: 502, kind: "generation_failed", message: GENERATION_FAILED_MESSAGE },
-  // The client closed the connection (`request.signal`); nobody reads this response, 499 only labels the log.
-  aborted: { status: 499, kind: "aborted", message: "The scene request was cancelled." },
+  invalid_request: { kind: "generation_failed", message: GENERATION_FAILED_MESSAGE },
+  // The client closed the connection (`request.signal` or the stream's cancel); nobody reads the `done` line.
+  aborted: { kind: "aborted", message: "The scene request was cancelled." },
 };
 
+// `status` applies to the pre-stream refusals; after the stream opened only `kind` and `message` reach `done`.
 const SERVICE_ERRORS: Record<GenerateSceneErrorKind, { status: number; kind: string; message: string }> = {
   character_not_found: {
     status: 404,
@@ -70,6 +78,24 @@ function json(body: unknown, status: number): Response {
     status,
     headers: { "Content-Type": "application/json" },
   });
+}
+
+/** The loop's round report as a stream line; `maxAttempts` lets the client show "round n of N". */
+function toStreamEvent(event: RoundEvent): SceneStreamEvent {
+  if (event.type === "round_started") {
+    return { type: "round_started", attempt: event.attempt, maxAttempts: MAX_ATTEMPTS_PER_SCENE };
+  }
+  return {
+    type: "round_result",
+    attempt: event.attempt,
+    status: event.status,
+    characters: event.characters.map(({ name, accepted, reasons }) => ({ name, accepted, reasons })),
+    ...(event.errorKind ? { errorKind: event.errorKind } : {}),
+  };
+}
+
+function doneError(kind: string, message: string): SceneStreamEvent {
+  return { type: "done", ok: false, error: { kind, message } };
 }
 
 function errorResponse(status: number, kind: string, message: string, extra?: Record<string, unknown>): Response {
@@ -120,55 +146,122 @@ export const POST: APIRoute = async (context) => {
     });
   }
 
+  // Pre-stream checks (lookups, references, daily budget): their refusals keep their JSON status (S-08).
+  let prepared: PreparedScene;
   try {
-    const result = await generateSceneForCharacter(
-      supabase,
-      user.id,
-      parsed.data,
-      OPENROUTER_API_KEY,
-      OPENROUTER_BASE_URL,
-      context.request.signal,
-    );
-    if (!result.ok) {
-      const mapped = SERVICE_ERRORS[result.kind];
-      logError({
-        kind: result.kind,
-        message: result.message,
-        attempts: result.attempts,
-        totalCostUsd: result.totalCostUsd,
-        failedCharacters: result.failedCharacters,
-      });
-      const message =
-        result.kind === "no_matching_result"
-          ? noMatchingResultMessage(parsed.data.characterIds.length)
-          : mapped.message;
-      return errorResponse(mapped.status, mapped.kind, message);
-    }
-    const scene: GeneratedSceneResult = result.scene;
-    if (!scene.verified) {
-      // The attempt limit ran out; the last rejected image was saved as an unverified scene.
-      // Attempts and cost stay queryable in `scene_attempts` (request_id = scene id).
-      // eslint-disable-next-line no-console -- same Workers observability channel as logError
-      console.warn("[api/scenes] Saved unverified scene", {
-        sceneId: scene.id,
-        failedCharacters: scene.failedCharacters,
-      });
-      return json({ scene, notice: result.notice ?? noMatchingResultMessage(scene.characterNames.length) }, 201);
-    }
-    return json({ scene }, 200);
-  } catch (error) {
-    if (error instanceof AiProviderError) {
-      const mapped = PROVIDER_ERRORS[error.kind];
-      logError({
-        kind: error.kind,
-        status: error.status,
-        message: error.message,
-        attempts: error.attempts,
-        totalCostUsd: error.totalCostUsd,
-      });
+    const preparation = await prepareSceneGeneration(supabase, parsed.data);
+    if (!preparation.ok) {
+      const mapped = SERVICE_ERRORS[preparation.kind];
+      logError({ kind: preparation.kind, message: preparation.message });
       return errorResponse(mapped.status, mapped.kind, mapped.message);
     }
+    prepared = preparation.prepared;
+  } catch (error) {
     logError({ kind: "internal", message: error instanceof Error ? error.message : String(error) });
-    return errorResponse(500, "internal", "Something went wrong. Please try again.");
+    return errorResponse(500, "internal", INTERNAL_MESSAGE);
   }
+
+  // From here on the answer is a 200 NDJSON stream; every outcome travels in its single, last `done` line.
+  // A cancelled stream (the client went away) aborts the loop through the same signal as a closed request.
+  const cancelled = new AbortController();
+  const signal = AbortSignal.any([context.request.signal, cancelled.signal]);
+  const encoder = new TextEncoder();
+  let open = true;
+  const characterCount = prepared.characters.length;
+  const apiKey = OPENROUTER_API_KEY;
+
+  const run = async (write: (event: SceneStreamEvent) => void): Promise<void> => {
+    try {
+      const result = await runSceneGeneration(
+        supabase,
+        user.id,
+        prepared,
+        apiKey,
+        OPENROUTER_BASE_URL,
+        signal,
+        (event) => {
+          write(toStreamEvent(event));
+        },
+      );
+      if (!result.ok) {
+        const mapped = SERVICE_ERRORS[result.kind];
+        logError({
+          kind: result.kind,
+          message: result.message,
+          attempts: result.attempts,
+          totalCostUsd: result.totalCostUsd,
+          failedCharacters: result.failedCharacters,
+        });
+        const message = result.kind === "no_matching_result" ? noMatchingResultMessage(characterCount) : mapped.message;
+        write(doneError(mapped.kind, message));
+        return;
+      }
+      const scene: GeneratedSceneResult = result.scene;
+      if (!scene.verified) {
+        // The attempt limit ran out; the last rejected image was saved as an unverified scene.
+        // Attempts and cost stay queryable in `scene_attempts` (request_id = scene id).
+        // eslint-disable-next-line no-console -- same Workers observability channel as logError
+        console.warn("[api/scenes] Saved unverified scene", {
+          sceneId: scene.id,
+          failedCharacters: scene.failedCharacters,
+        });
+        write({
+          type: "done",
+          ok: true,
+          scene,
+          notice: result.notice ?? noMatchingResultMessage(scene.characterNames.length),
+        });
+        return;
+      }
+      write({ type: "done", ok: true, scene });
+    } catch (error) {
+      if (error instanceof AiProviderError) {
+        const mapped = PROVIDER_ERRORS[error.kind];
+        logError({
+          kind: error.kind,
+          status: error.status,
+          message: error.message,
+          attempts: error.attempts,
+          totalCostUsd: error.totalCostUsd,
+        });
+        write(doneError(mapped.kind, mapped.message));
+        return;
+      }
+      logError({ kind: "internal", message: error instanceof Error ? error.message : String(error) });
+      write(doneError("internal", INTERNAL_MESSAGE));
+    }
+  };
+
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      // Writes after the client went away are dropped, never thrown into the loop.
+      const write = (event: SceneStreamEvent) => {
+        if (!open) return;
+        try {
+          controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+        } catch {
+          open = false;
+        }
+      };
+      // Not awaited: the response is returned at once and the loop writes into it as rounds finish.
+      void run(write).finally(() => {
+        if (!open) return;
+        open = false;
+        try {
+          controller.close();
+        } catch {
+          // Already closed or cancelled.
+        }
+      });
+    },
+    cancel() {
+      open = false;
+      cancelled.abort();
+    },
+  });
+
+  return new Response(stream, {
+    status: 200,
+    headers: { "Content-Type": "application/x-ndjson", "Cache-Control": "no-store" },
+  });
 };

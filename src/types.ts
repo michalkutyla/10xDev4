@@ -101,6 +101,37 @@ export interface GeneratedSceneResult {
   failedCharacters: string[];
 }
 
+/** One character's judge verdict in a finished round of `POST /api/scenes` (S-08). */
+export interface SceneRoundCharacter {
+  name: string;
+  accepted: boolean;
+  /** The failed features as `"feature: evidence"`; `[]` when accepted. */
+  reasons: string[];
+}
+
+/**
+ * One line of the `POST /api/scenes` NDJSON stream (S-08). Rounds report `round_started` and `round_result`; the
+ * stream always ends with exactly one `done`, which is the request's result (the HTTP status is 200 regardless).
+ */
+export type SceneStreamEvent =
+  | { type: "round_started"; attempt: number; maxAttempts: number }
+  | {
+      type: "round_result";
+      attempt: number;
+      status: "accepted" | "rejected" | "failed";
+      /** Every character's verdict; on a failed round only the judges that finished (possibly none). */
+      characters: SceneRoundCharacter[];
+      errorKind?: string;
+    }
+  | {
+      type: "done";
+      ok: true;
+      scene: GeneratedSceneResult;
+      /** Set only for an unverified scene: the exhaustion message. */
+      notice?: string;
+    }
+  | { type: "done"; ok: false; error: { kind: string; message: string } };
+
 /** One card of the scene gallery (`/gallery`), with a short-lived signed URL for the scene image. */
 export interface SceneGalleryItem {
   id: string;

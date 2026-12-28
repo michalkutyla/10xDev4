@@ -377,11 +377,11 @@ Move the E2E mock and specs to the streamed, labelled behavior. Record the delib
 
 #### Automated
 
-- [x] 1.1 Migration applies on the local DB: `npx supabase migration up --local`
-- [x] 1.2 Full test suite passes: `npm test`
-- [x] 1.3 Lint passes: `npm run lint`
-- [x] 1.4 Type check passes: `npx astro sync && npx astro check`
-- [x] 1.5 Production build succeeds: `npm run build`
+- [x] 1.1 Migration applies on the local DB: `npx supabase migration up --local` — 8b93031
+- [x] 1.2 Full test suite passes: `npm test` — 8b93031
+- [x] 1.3 Lint passes: `npm run lint` — 8b93031
+- [x] 1.4 Type check passes: `npx astro sync && npx astro check` — 8b93031
+- [x] 1.5 Production build succeeds: `npm run build` — 8b93031
 
 #### Manual
 
@@ -391,10 +391,10 @@ Move the E2E mock and specs to the streamed, labelled behavior. Record the delib
 
 #### Automated
 
-- [ ] 2.1 Full test suite passes: `npm test`
-- [ ] 2.2 Lint passes: `npm run lint`
-- [ ] 2.3 Type check passes: `npx astro sync && npx astro check`
-- [ ] 2.4 Production build succeeds: `npm run build`
+- [x] 2.1 Full test suite passes: `npm test`
+- [x] 2.2 Lint passes: `npm run lint`
+- [x] 2.3 Type check passes: `npx astro sync && npx astro check`
+- [x] 2.4 Production build succeeds: `npm run build`
 
 #### Manual
 

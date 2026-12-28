@@ -1,4 +1,6 @@
 // Scenes (S-02, S-06): character lookup by ids -> scene generation -> image upload + row and link inserts -> signed URL.
+// S-08: split into `prepareSceneGeneration` (lookups, references, daily budget) and `runSceneGeneration` (the loop
+// and the save), so the route can refuse cheaply before it opens its progress stream.
 // Always called with the request's Supabase client so RLS applies; never sets `owner_id`, never uses a service-role key.
 // Free of `astro:env` (the API key is passed in) and of `@/` aliases, so vitest can import the pure helpers.
 
@@ -8,7 +10,14 @@ import { z } from "zod";
 import { GALLERY_SCENE_LIMIT, MAX_ATTEMPTS_PER_SCENE, MAX_SCENE_PROMPT_LENGTH } from "../scenes-constants";
 import { DEFAULT_GENERATOR_MODEL, generateScene, MAX_SCENE_CHARACTERS } from "./ai/imageGenerator";
 import { judgeScene } from "./ai/judge";
-import { extensionForMediaType, runVerifiedGeneration, type AttemptStore, type SceneCharacter } from "./sceneAttempts";
+import {
+  dailyLimitReached,
+  extensionForMediaType,
+  runVerifiedGeneration,
+  type AttemptStore,
+  type RoundEvent,
+  type SceneCharacter,
+} from "./sceneAttempts";
 import type { GeneratedSceneResult, SceneGalleryItem, SceneGalleryPage } from "../../types";
 
 export { MAX_SCENE_CHARACTERS, MAX_SCENE_PROMPT_LENGTH, extensionForMediaType };
@@ -164,28 +173,28 @@ function supabaseAttemptStore(supabase: SupabaseClient): AttemptStore {
   };
 }
 
+/** A request that passed every pre-generation check, ready for `runSceneGeneration`. */
+export interface PreparedScene {
+  prompt: string;
+  /** The scene's characters in name (= link `position`) order. */
+  characters: CharacterLookupRow[];
+  /** The same characters with their downloaded reference bytes, in the same order. */
+  sceneCharacters: SceneCharacter[];
+}
+
+export type PrepareSceneOutcome =
+  { ok: true; prepared: PreparedScene } | { ok: false; kind: GenerateSceneErrorKind; message: string };
+
 /**
- * Turns `(characterIds, scenePrompt)` into a saved scene for the current user.
- * Order: look up every character (all must resolve), download their references, run the judge-verified generation
- * loop, upload the accepted image, insert the scene row, then its `scene_characters` links in name order. If the
- * scene insert fails the uploaded file is removed again; if the link insert fails the scene row is deleted and then
- * the file is removed, so a scene is never left without its characters or pointing at a missing file.
- * When the attempt limit runs out after a rejected round (S-08), the last rejected image is saved the same way as an
- * unverified scene: its links carry `verified = false` for the characters the judge rejected, and the outcome
- * carries the exhaustion message as `notice`. Only when no round produced a judged image is the outcome the
- * `no_matching_result` failure.
- * Aborting provider failures (including an abort of `signal`) propagate as `AiProviderError`; the caller maps them.
+ * The cheap checks before any paid call (S-08: what the route still refuses with a plain JSON status, before it
+ * opens the progress stream): look up every character (all must resolve), download their references, then check
+ * the daily attempt budget. The loop re-checks the budget before every round, so a limit reached mid-request
+ * still ends as `daily_limit`.
  */
-export async function generateSceneForCharacter(
+export async function prepareSceneGeneration(
   supabase: SupabaseClient,
-  userId: string,
   input: GenerateSceneRequest,
-  apiKey: string,
-  /** OpenRouter base URL override; unset outside the local E2E build. */
-  baseUrl?: string,
-  /** The incoming request's signal: once aborted, no new round starts and in-flight AI calls are cancelled. */
-  signal?: AbortSignal,
-): Promise<GenerateSceneOutcome> {
+): Promise<PrepareSceneOutcome> {
   // 1. One lookup for every id; RLS limits it to the user's own characters, so another account's id stays unresolved.
   const { data: found, error: lookupError } = await supabase
     .from("characters")
@@ -221,6 +230,44 @@ export async function generateSceneForCharacter(
     });
   }
 
+  // Then the daily budget, the same check the loop makes before every round; a failed count is `db_failed`, as there.
+  try {
+    if (await dailyLimitReached(supabaseAttemptStore(supabase), new Date())) {
+      return { ok: false, kind: "daily_limit", message: "Daily attempt limit reached" };
+    }
+  } catch (error) {
+    return { ok: false, kind: "db_failed", message: error instanceof Error ? error.message : String(error) };
+  }
+
+  return { ok: true, prepared: { prompt: input.scenePrompt, characters, sceneCharacters } };
+}
+
+/**
+ * Turns a prepared request into a saved scene for the current user.
+ * Order: run the judge-verified generation loop, upload the accepted image, insert the scene row, then its
+ * `scene_characters` links in name order. If the scene insert fails the uploaded file is removed again; if the link
+ * insert fails the scene row is deleted and then the file is removed, so a scene is never left without its
+ * characters or pointing at a missing file.
+ * When the attempt limit runs out after a rejected round (S-08), the last rejected image is saved the same way as an
+ * unverified scene: its links carry `verified = false` for the characters the judge rejected, and the outcome
+ * carries the exhaustion message as `notice`. Only when no round produced a judged image is the outcome the
+ * `no_matching_result` failure.
+ * Aborting provider failures (including an abort of `signal`) propagate as `AiProviderError`; the caller maps them.
+ */
+export async function runSceneGeneration(
+  supabase: SupabaseClient,
+  userId: string,
+  prepared: PreparedScene,
+  apiKey: string,
+  /** OpenRouter base URL override; unset outside the local E2E build. */
+  baseUrl?: string,
+  /** Once aborted, no new round starts and in-flight AI calls are cancelled. */
+  signal?: AbortSignal,
+  /** Progress of every round (S-08), passed through to the loop's `onRound`. */
+  onRound?: (event: RoundEvent) => void,
+): Promise<GenerateSceneOutcome> {
+  const { characters, sceneCharacters } = prepared;
+
   // 3. Judge-verified generation; the scene id doubles as the attempts' `request_id` (AiProviderError propagates).
   // A single-character judge call carries no `multiCharacter`, so its request stays the S-03 one.
   const sceneId = crypto.randomUUID();
@@ -252,9 +299,10 @@ export async function generateSceneForCharacter(
     {
       requestId: sceneId,
       characters: sceneCharacters,
-      scenePrompt: input.scenePrompt,
+      scenePrompt: prepared.prompt,
       generatorModel: DEFAULT_GENERATOR_MODEL,
       signal,
+      onRound,
     },
   );
   if (!generation.ok) {
@@ -264,7 +312,7 @@ export async function generateSceneForCharacter(
       const saved = await saveScene(supabase, {
         userId,
         sceneId,
-        prompt: input.scenePrompt,
+        prompt: prepared.prompt,
         characters,
         image,
         attempts: generation.attempts,
@@ -286,7 +334,7 @@ export async function generateSceneForCharacter(
   return saveScene(supabase, {
     userId,
     sceneId,
-    prompt: input.scenePrompt,
+    prompt: prepared.prompt,
     characters,
     image,
     attempts,
@@ -309,8 +357,8 @@ interface SaveSceneInput {
 }
 
 /**
- * Uploads the image, inserts the scene row, then its links, then signs the URL (steps 4-8 of
- * `generateSceneForCharacter`), with the same compensating cleanup for an accepted and an unverified image.
+ * Uploads the image, inserts the scene row, then its links, then signs the URL (the steps after
+ * the loop in `runSceneGeneration`), with the same compensating cleanup for an accepted and an unverified image.
  * Accepted links omit `verified` (column default `true`); unverified links set it on every row.
  */
 async function saveScene(supabase: SupabaseClient, save: SaveSceneInput): Promise<GenerateSceneOutcome> {

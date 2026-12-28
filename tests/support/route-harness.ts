@@ -14,7 +14,7 @@ import { onTestFinished, vi } from "vitest";
 import { JUDGE_FEATURES } from "../../src/lib/services/ai/judge";
 import { OPENROUTER_BASE_URL } from "../../src/lib/services/ai/openrouter";
 import { POST } from "../../src/pages/api/scenes/index";
-import type { JudgeFeature } from "../../src/types";
+import type { JudgeFeature, SceneStreamEvent } from "../../src/types";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_KEY;
@@ -244,20 +244,64 @@ export function stubOpenRouter(script: OpenRouterScript = {}): OpenRouterCalls {
 
 // --- Route caller ----------------------------------------------------------------------------------------------
 
+export type DoneEvent = Extract<SceneStreamEvent, { type: "done" }>;
+
 export interface RouteResult {
   status: number;
-  body: Record<string, unknown>;
+  /** The JSON body of a response refused before the stream opened; `null` for an NDJSON stream. */
+  body: Record<string, unknown> | null;
+  /** Every NDJSON line of a streamed response, in order; `[]` for a JSON response. */
+  events: SceneStreamEvent[];
+  /** The stream's terminal event, when it arrived (`null` for a JSON response or a cancelled read). */
+  done: DoneEvent | null;
+}
+
+export interface CallOptions {
+  /** Becomes `request.signal`, as a client disconnect would abort it. */
+  signal?: AbortSignal;
+  /** Cancels the response stream (a closed tab) right after the first event this returns `true` for. */
+  cancelOn?: (event: SceneStreamEvent) => boolean;
+}
+
+/** Reads an NDJSON body line by line; stops early (cancelling the stream) when `cancelOn` matches. */
+async function readEvents(
+  stream: ReadableStream<Uint8Array>,
+  cancelOn?: (event: SceneStreamEvent) => boolean,
+): Promise<SceneStreamEvent[]> {
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+  const events: SceneStreamEvent[] = [];
+  let buffered = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    buffered += decoder.decode(value, { stream: !done });
+    const lines = buffered.split("\n");
+    buffered = lines.pop() ?? "";
+    for (const line of lines) {
+      if (line.trim() === "") continue;
+      const event = JSON.parse(line) as SceneStreamEvent;
+      events.push(event);
+      if (cancelOn?.(event)) {
+        await reader.cancel();
+        return events;
+      }
+    }
+    if (done) {
+      if (buffered.trim() !== "") throw new Error(`Unterminated NDJSON line: ${buffered}`);
+      return events;
+    }
+  }
 }
 
 /**
  * Calls the real exported `POST` of `/api/scenes`. The middleware does not run, so `locals.user` is set here from
- * the account (the route reads only its nullness and `id`); `null` means an anonymous request.
+ * the account (the route reads only its nullness and `id`); `null` means an anonymous request. A JSON response
+ * (refused before the stream) fills `body`; an NDJSON stream fills `events` and `done`.
  */
 export async function callScenesRoute(
   account: Account | null,
   body: unknown,
-  /** Becomes `request.signal`, as a client disconnect would abort it. */
-  signal?: AbortSignal,
+  options: CallOptions = {},
 ): Promise<RouteResult> {
   const headers = new Headers({ "Content-Type": "application/json" });
   if (account) headers.set("Cookie", account.cookieHeader);
@@ -265,7 +309,7 @@ export async function callScenesRoute(
     method: "POST",
     headers,
     body: JSON.stringify(body),
-    signal,
+    signal: options.signal,
   });
   const context = {
     request,
@@ -273,8 +317,29 @@ export async function callScenesRoute(
     cookies: { set: () => undefined },
   } as unknown as APIContext;
 
-  const response = await POST(context);
-  return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+  return readRouteResponse(await POST(context), options.cancelOn);
+}
+
+/** Turns a route response into a `RouteResult` by its content type (JSON, or NDJSON events). */
+export async function readRouteResponse(
+  response: Response,
+  cancelOn?: (event: SceneStreamEvent) => boolean,
+): Promise<RouteResult> {
+  const contentType = response.headers.get("Content-Type") ?? "";
+  if (contentType.startsWith("application/json")) {
+    return {
+      status: response.status,
+      body: (await response.json()) as Record<string, unknown>,
+      events: [],
+      done: null,
+    };
+  }
+  if (!contentType.startsWith("application/x-ndjson") || !response.body) {
+    throw new Error(`Unexpected route response type: "${contentType}"`);
+  }
+  const events = await readEvents(response.body, cancelOn);
+  const last = events.at(-1);
+  return { status: response.status, body: null, events, done: last?.type === "done" ? last : null };
 }
 
 // --- Read-backs ------------------------------------------------------------------------------------------------
