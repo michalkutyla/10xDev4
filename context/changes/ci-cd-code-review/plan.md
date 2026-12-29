@@ -161,8 +161,8 @@ The package gains PR context input, a rule-based verdict, markdown comment rende
   - `CLAUDE_CODE_OAUTH_TOKEN` as the CI auth;
   - the test command.
 - `requirements.md`:
-  - the criteria are approved (drop "DRAFT — do potwierdzenia" for the criteria);
-  - the verdict rule is confirmed (drop "(do potwierdzenia)");
+  - the criteria are approved (drop the "draft, to be confirmed" marker for the criteria);
+  - the verdict rule is confirmed (drop its "to be confirmed" marker);
   - promptfoo moves to a separate change.
 
 ### Success Criteria:
@@ -298,7 +298,7 @@ None (no data). Labels are created on first run. The secret is added by the huma
 ## References
 
 - Requirements: `context/changes/ci-cd-code-review/requirements.md`
-- Lesson: M5L3 "Code review w erze AI: standardy, DoD i agent w pipeline" (vault `Źródła/2026 10xDev/m5l3-…`)
+- Lesson: 10xDevs M5L3 (code review in the AI era: standards, DoD and an agent in the pipeline)
 - Reviewer: `packages/code-reviewer/src/review.ts`, `packages/code-reviewer/src/review-schema.ts`
 - Existing CI: `.github/workflows/ci.yml`
 - Auth precedence and setup-token: `https://code.claude.com/docs/en/authentication`
@@ -324,10 +324,10 @@ None (no data). Labels are created on first run. The secret is added by the huma
 
 #### Automated
 
-- [x] 2.1 Workflow and action YAML parse
-- [x] 2.2 No PR title/body interpolation inside any `run:` block
-- [x] 2.3 No `pull_request_target` in `.github/`
-- [x] 2.4 Package tests and repo lint still pass
+- [x] 2.1 Workflow and action YAML parse — 17550a1
+- [x] 2.2 No PR title/body interpolation inside any `run:` block — 17550a1
+- [x] 2.3 No `pull_request_target` in `.github/` — 17550a1
+- [x] 2.4 Package tests and repo lint still pass — 17550a1
 
 #### Manual
 
