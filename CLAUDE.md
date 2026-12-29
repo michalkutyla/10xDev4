@@ -58,6 +58,16 @@ See @.github/workflows/ci.yml (lint, `astro check`, build; isolation test + smok
 - Informational, not blocking: the job is red only when the review could not run, not on a `fail` verdict.
 - Fork PRs are skipped (no secrets). Trigger on `pull_request` only, never `pull_request_target`; PR title and body reach scripts only via `env:`.
 
+## Deploy
+
+`.github/workflows/deploy.yml` ("Deploy") deploys production after every green `CI` run of a push to `main` (`workflow_run`), checking out the exact commit CI verified. One job, queued in the `production` concurrency group (never cancelled mid-run): `npm run build` → `supabase link` + `supabase db push --dry-run` (logged) + `supabase db push` → record the live Worker version (`wrangler deployments status --json`) → `wrangler deploy` → `npm run health-check` against `PRODUCTION_URL` → on a failed health check, `wrangler rollback <recorded version> --yes` and the job ends red.
+
+- Environment `production` secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`, `SUPABASE_PROJECT_REF`, `SUPABASE_URL`, `SUPABASE_KEY`. Variable: `PRODUCTION_URL`. Secrets reach scripts only via `env:`.
+- `npm run health-check` (`scripts/health-check.mjs`) is read-only: `/` and `/auth/signin` return 200, `/dashboard` redirects to `/auth/signin`. Retries `HEALTH_RETRIES` times (default 5, 5 s apart).
+- **Migrations must be backward-compatible with the previous release, because rollback reverts only code.** Migrations run before the deploy and are never rolled back automatically.
+- Rollback drill: run the workflow manually with `rollback-drill: true`. The health check then also requires `/__rollback-drill` (a missing page), fails, and the job rolls back to the version that was live before.
+- **Accepted-risk exception** to the Production-access boundary below (owner decision 2026-12-29, see `context/changes/prod-deploy/plan.md`, "Accepted risk"): the deploy job holds `SUPABASE_ACCESS_TOKEN`, an account-wide personal token, plus the production DB password, and applies migrations (destructive ones included) without a human step. Mitigations: the secrets live only in the `production` Environment, used only by this job on `main`; the dry run is logged before the push; the backward-compatibility rule above. Do not extend this exception to other jobs or tokens.
+
 ## Hard rules
 
 ### Production-access boundary (minimal permissions, human-on-irreversibles)
