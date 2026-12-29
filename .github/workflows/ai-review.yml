@@ -49,11 +49,14 @@ jobs:
             echo "body<<$delim"; jq -r '.body // ""' "$RUNNER_TEMP/pr.json"; echo "$delim"
           } >> "$GITHUB_OUTPUT"
 
+      # Check out the PR merge commit, not its head: the merge contains the base branch's
+      # .github/actions/ai-reviewer even when the PR branch predates it, and diffing it against
+      # the base still yields exactly the PR's changes.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/pull/{0}/head', inputs.pr-number) || github.event.pull_request.head.sha }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/pull/{0}/merge', inputs.pr-number) || github.sha }}
           fetch-depth: 0
-          persist-credentials: true
+          persist-credentials: false
 
       - name: AI review
         uses: ./.github/actions/ai-reviewer
