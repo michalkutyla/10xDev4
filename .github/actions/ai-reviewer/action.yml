@@ -52,7 +52,11 @@ runs:
       run: |
         set -euo pipefail
         git fetch --no-tags origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
-        git diff "origin/${BASE_REF}...HEAD" > "$RUNNER_TEMP/pr.diff"
+        # Agent tooling, workflow artifacts and lockfiles are not reviewed; they would fill the
+        # size-capped diff and push the real code out of the model's view.
+        git diff "origin/${BASE_REF}...HEAD" -- . \
+          ':(exclude).claude/**' ':(exclude).agents/**' ':(exclude)context/**' \
+          ':(glob,exclude)**/package-lock.json' > "$RUNNER_TEMP/pr.diff"
         echo "Diff: $(wc -l < "$RUNNER_TEMP/pr.diff") lines"
 
     - name: Run reviewer
