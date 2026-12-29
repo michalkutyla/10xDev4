@@ -331,8 +331,8 @@ None (no data). Labels are created on first run. The secret is added by the huma
 
 #### Manual
 
-- [ ] 2.5 Secret `CLAUDE_CODE_OAUTH_TOKEN` added, no `ANTHROPIC_API_KEY` secret set
-- [ ] 2.6 Real PR gets the job, one `ai-cr` comment and exactly one pass/fail label
-- [ ] 2.7 A new push updates the same comment
-- [ ] 2.8 Label `ai-cr:review` re-runs the review and is removed
-- [ ] 2.9 Screenshots for 10xChampion taken
+- [x] 2.5 Secret `CLAUDE_CODE_OAUTH_TOKEN` added, no `ANTHROPIC_API_KEY` secret set
+- [x] 2.6 Real PR gets the job, one `ai-cr` comment and exactly one pass/fail label
+- [x] 2.7 A new push updates the same comment
+- [x] 2.8 Label `ai-cr:review` re-runs the review and is removed
+- [x] 2.9 Screenshots for 10xChampion taken
