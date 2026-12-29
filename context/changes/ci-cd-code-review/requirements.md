@@ -1,6 +1,6 @@
-# Requirements: AI code review w CI/CD (DRAFT — do potwierdzenia)
+# Requirements: AI code review w CI/CD
 
-> Szkic do zadania M5L3 #1. Kryteria to propozycja agenta wyprowadzona z reguł w `CLAUDE.md`; ostateczny kształt ustala właściciel projektu.
+> Zadanie M5L3 #1. Kryteria wyprowadzone z reguł w `CLAUDE.md` przez agenta; właściciel projektu zatwierdził je w tym brzmieniu.
 
 ## Overall concept
 
@@ -8,7 +8,7 @@
 - Samo review w composite action w `.github/actions/ai-reviewer/`, żeby główny workflow był czytelny.
 - Agent jako niezależny pakiet w repo (`packages/code-reviewer/`), z własnym `package.json`, niezależny od kodu aplikacji.
 - SDK: Claude Agent SDK (`@anthropic-ai/claude-agent-sdk`), gotowy agent w trybie wąskim: bez narzędzi, bez `CLAUDE.md` (`settingSources: []`), ze structured output. Decyzja właściciela 2026-12-28 (wcześniej: Vercel AI SDK + OpenRouter).
-- Klucz: sekret repozytorium `ANTHROPIC_API_KEY` (klucz z Anthropic Console, warunki komercyjne; ustawia właściciel ręcznie, nigdy w pliku). Lokalnie bez klucza SDK używa loginu Claude Code (warunki konsumenckie).
+- Uwierzytelnienie w CI: sekret repozytorium `CLAUDE_CODE_OAUTH_TOKEN` (ustawia właściciel ręcznie, nigdy w pliku); `ANTHROPIC_API_KEY` nie jest ustawiany w workflow, bo SDK przedkłada go nad token. Lokalnie bez klucza SDK używa loginu Claude Code (warunki konsumenckie).
 
 ## Input parameters
 
@@ -27,7 +27,7 @@ Każde kryterium w skali 1–10 (1 = najgorzej, 10 = najlepiej). Opis kotwiczy o
 5. **Prostota i czytelność** — brak zbędnej złożoności, duplikacji i martwego kodu; nazwy mówią, co robią; zmiana ma jeden cel (bez niezwiązanych zmian). 1: trudno zrozumieć, co i po co. 10: czyta się bez wysiłku.
 6. **Dokumentacja i ślad decyzji** — zmiana zachowania/kontraktu ma odbicie w `context/` (plan, roadmap), `README` lub `docs/reference/contract-surfaces.md`; opis PR wyjaśnia „dlaczego”. 1: zmiana kontraktu bez śladu. 10: recenzent nie musi zgadywać intencji.
 
-Werdykt: `passed`, gdy żadne kryterium < 5 i średnia ≥ 7 (do potwierdzenia).
+Werdykt: `passed`, gdy żadne kryterium < 5 i średnia ≥ 7. Liczy go kod z ocen (`ruleVerdict`); werdykt modelu jest tylko pokazywany w komentarzu.
 
 ## Parked for later
 
@@ -46,4 +46,4 @@ Werdykt: `passed`, gdy żadne kryterium < 5 i średnia ≥ 7 (do potwierdzenia).
 - ponowne review na żądanie po dodaniu etykiety `ai-cr:review`
 - structured output (schemat zod): ocena + uzasadnienie per kryterium, werdykt ogólny
 - review nie blokuje merge'a w MVP (status informacyjny); bramkę można włączyć później
-- promptfoo: 2–3 modele na tych samych diffach (pass/fail, koszt, czas) jako bramka regresji promptu
+- promptfoo (2–3 modele na tych samych diffach: pass/fail, koszt, czas, jako bramka regresji promptu) — przeniesione do osobnej zmiany (np. `code-review-evals`)

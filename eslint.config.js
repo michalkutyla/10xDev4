@@ -95,6 +95,12 @@ const packagesConfig = defineConfig({
   rules: { "no-console": "off" },
 });
 
+// node:test's describe/it return promises the runner itself awaits.
+const packageTestsConfig = defineConfig({
+  files: ["packages/*/test/**/*.ts"],
+  rules: { "@typescript-eslint/no-floating-promises": "off" },
+});
+
 export default defineConfig(
   includeIgnoreFile(gitignorePath),
   // Agent skill tooling, not app code.
@@ -106,5 +112,6 @@ export default defineConfig(
   astroConfig,
   scriptsConfig,
   packagesConfig,
+  packageTestsConfig,
   eslintPluginPrettier,
 );

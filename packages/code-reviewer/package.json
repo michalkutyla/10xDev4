@@ -9,6 +9,8 @@
   },
   "scripts": {
     "review": "tsx src/review.ts",
+    "ci": "tsx src/ci.ts",
+    "test": "tsx --test test/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

@@ -1,9 +1,9 @@
 ---
 change_id: ci-cd-code-review
 title: AI code review w GitHub Actions dla każdego PR do main
-status: new
+status: implementing
 created: 2026-12-26
-updated: 2026-12-26
+updated: 2026-12-29
 archived_at: null
 ---
 

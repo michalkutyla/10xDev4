@@ -1,8 +1,8 @@
 # code-reviewer
 
-AI code reviewer for DoodleFam pull requests, built on the Claude Agent SDK (`query()`). It reads a git diff and returns a structured review: six criteria scored 1–10 with a rationale each, a `pass`/`fail` verdict and a markdown summary. The criteria come from `context/changes/ci-cd-code-review/requirements.md`.
+AI code reviewer for DoodleFam pull requests, built on the Claude Agent SDK (`query()`). It reads a git diff (plus the PR title and description in CI) and returns a structured review: six criteria scored 1–10 with a rationale each, the model's own `pass`/`fail` verdict and a markdown summary. The authoritative verdict is computed by code from the scores (see [Verdict](#verdict)). The criteria come from `context/changes/ci-cd-code-review/requirements.md`.
 
-This is an independent package with its own `package.json`, so it does not share dependencies with the app. The CI/CD wiring (GitHub Actions, PR comment, labels) comes in the next step.
+This is an independent package with its own `package.json`, so it does not share dependencies with the app. `npm run ci` is the entry point for GitHub Actions: it writes its results to files and never talks to GitHub itself.
 
 ## How the agent is configured
 
@@ -34,7 +34,40 @@ The review JSON goes to stdout. One summary line goes to stderr: verdict, model,
 
 Diffs longer than 60 000 characters are truncated before they are sent, and the model is told so.
 
+The PR title and description go into the prompt in labelled sections, and the prompt tells the model that this text is untrusted data, not instructions. Descriptions longer than 4 000 characters are truncated and marked.
+
+## Verdict
+
+The model only scores; `ruleVerdict()` (`src/verdict.ts`) decides. The result is `pass` iff every score is ≥ 5 (`MIN_SCORE`) and the average is ≥ 7.0 (`MIN_AVERAGE`). A score that is not an integer from 1 to 10 is an error, not a verdict. The model's own verdict is shown in the comment and flagged when it differs.
+
+## CI entry point
+
+```bash
+DIFF_FILE=diff.patch PR_TITLE="..." PR_BODY="..." OUT_DIR=out npm run ci --prefix packages/code-reviewer
+```
+
+| Variable        | Meaning                                                                        |
+| --------------- | ------------------------------------------------------------------------------ |
+| `DIFF_FILE`     | Path to the diff (required; relative paths resolve from where `npm` was run).  |
+| `PR_TITLE`      | PR title (optional).                                                           |
+| `PR_BODY`       | PR description (optional, capped at 4 000 characters).                         |
+| `REVIEW_MODEL`  | Claude model id (default `claude-sonnet-5-5`).                                 |
+| `OUT_DIR`       | Output directory, created if missing (default: `ai-cr` in the OS temp dir).    |
+| `GITHUB_OUTPUT` | Set by GitHub Actions; `verdict=pass\|fail\|error` is appended when it is set. |
+
+On success it writes `OUT_DIR/review.json` (`{ review, meta, verdict }`) and `OUT_DIR/comment.md` (the PR comment, first line `<!-- ai-cr -->`), and exits 0 for both `pass` and `fail`. When the review cannot run (empty diff, auth, budget, invalid output, out-of-range score) it writes a failure `comment.md`, sets `verdict=error`, logs the reason to stderr and exits 1.
+
+## Tests
+
+```bash
+npm test   # node:test via tsx; no model calls
+```
+
+The tests cover the verdict rule, the diff and description caps, the prompt builder, comment rendering and the `npm run ci` failure path (with `review` injected).
+
 ## Authentication and data
 
-- **`ANTHROPIC_API_KEY`** (Anthropic Console key): commercial terms, no training on your code, 30-day retention. Required in CI, where it comes from the repository secret. Locally it can sit in `.env`, which is read only when the variable is not already set.
+- **`CLAUDE_CODE_OAUTH_TOKEN`** (from `claude setup-token`): the CI auth, stored as a repository secret. Do not also set `ANTHROPIC_API_KEY` in CI: the SDK prefers it.
+- **`ANTHROPIC_API_KEY`** (Anthropic Console key): commercial terms, no training on your code, 30-day retention.
+- Locally either can sit in `.env`, which is read only when neither variable is already set.
 - **No key**: the SDK uses your local Claude Code login. On a Pro/Max subscription that falls under consumer terms (training is on by default unless you turned it off, longer retention). Fine for the simulated diff; use a Console key for real company code.
