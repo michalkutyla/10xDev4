@@ -311,23 +311,23 @@ None (no data). Labels are created on first run. The secret is added by the huma
 
 #### Automated
 
-- [x] 1.1 Package tests pass: `npm test --prefix packages/code-reviewer`
-- [x] 1.2 Package typecheck passes: `npm run typecheck --prefix packages/code-reviewer`
-- [x] 1.3 Repo lint passes: `npm run lint`
-- [x] 1.4 App type check still passes: `npx astro sync && npx astro check`
+- [x] 1.1 Package tests pass: `npm test --prefix packages/code-reviewer` — 3583f65
+- [x] 1.2 Package typecheck passes: `npm run typecheck --prefix packages/code-reviewer` — 3583f65
+- [x] 1.3 Repo lint passes: `npm run lint` — 3583f65
+- [x] 1.4 App type check still passes: `npx astro sync && npx astro check` — 3583f65
 
 #### Manual
 
-- [x] 1.5 Local real run with PR context writes `review.json` and a correctly rendered `comment.md` with the `fail` verdict for the sample diff
+- [x] 1.5 Local real run with PR context writes `review.json` and a correctly rendered `comment.md` with the `fail` verdict for the sample diff — 3583f65
 
 ### Phase 2: GitHub Actions integration
 
 #### Automated
 
-- [ ] 2.1 Workflow and action YAML parse
-- [ ] 2.2 No PR title/body interpolation inside any `run:` block
-- [ ] 2.3 No `pull_request_target` in `.github/`
-- [ ] 2.4 Package tests and repo lint still pass
+- [x] 2.1 Workflow and action YAML parse
+- [x] 2.2 No PR title/body interpolation inside any `run:` block
+- [x] 2.3 No `pull_request_target` in `.github/`
+- [x] 2.4 Package tests and repo lint still pass
 
 #### Manual
 

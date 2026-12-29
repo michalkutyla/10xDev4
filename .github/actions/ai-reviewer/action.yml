@@ -1,0 +1,137 @@
+name: AI code reviewer
+description: Review the PR diff with packages/code-reviewer, then publish one sticky comment and an ai-cr:passed / ai-cr:failed label.
+
+inputs:
+  oauth-token:
+    description: Claude Code OAuth token (from `claude setup-token`). Never pass ANTHROPIC_API_KEY alongside it.
+    required: true
+  github-token:
+    description: Token used by gh to comment and label (pull-requests and issues write).
+    required: true
+  pr-number:
+    description: Pull request number.
+    required: true
+  base-ref:
+    description: Base branch name; the diff is origin/<base-ref>...HEAD.
+    required: true
+  pr-title:
+    description: PR title (untrusted; reaches the reviewer only through env).
+    required: false
+    default: ""
+  pr-body:
+    description: PR description (untrusted; reaches the reviewer only through env).
+    required: false
+    default: ""
+  model:
+    description: Claude model id.
+    required: false
+    default: claude-sonnet-5-5
+
+outputs:
+  verdict:
+    description: "pass, fail or error"
+    value: ${{ steps.verdict.outputs.verdict }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version-file: .nvmrc
+        cache: npm
+        cache-dependency-path: packages/code-reviewer/package-lock.json
+
+    - name: Install reviewer dependencies
+      shell: bash
+      run: npm ci --prefix "$GITHUB_WORKSPACE/packages/code-reviewer"
+
+    - name: Compute PR diff
+      shell: bash
+      env:
+        BASE_REF: ${{ inputs.base-ref }}
+      run: |
+        set -euo pipefail
+        git fetch --no-tags origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+        git diff "origin/${BASE_REF}...HEAD" > "$RUNNER_TEMP/pr.diff"
+        echo "Diff: $(wc -l < "$RUNNER_TEMP/pr.diff") lines"
+
+    - name: Run reviewer
+      id: review
+      continue-on-error: true
+      shell: bash
+      env:
+        CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.oauth-token }}
+        DIFF_FILE: ${{ runner.temp }}/pr.diff
+        PR_TITLE: ${{ inputs.pr-title }}
+        PR_BODY: ${{ inputs.pr-body }}
+        REVIEW_MODEL: ${{ inputs.model }}
+        OUT_DIR: ${{ runner.temp }}/ai-cr
+      run: npm run ci --prefix "$GITHUB_WORKSPACE/packages/code-reviewer"
+
+    - name: Resolve verdict
+      id: verdict
+      shell: bash
+      env:
+        REVIEW_VERDICT: ${{ steps.review.outputs.verdict }}
+        OUT_DIR: ${{ runner.temp }}/ai-cr
+      run: |
+        set -euo pipefail
+        verdict="${REVIEW_VERDICT:-error}"
+        case "$verdict" in pass | fail | error) ;; *) verdict=error ;; esac
+        mkdir -p "$OUT_DIR"
+        if [ ! -s "$OUT_DIR/comment.md" ]; then
+          # The reviewer died before writing anything (e.g. npm/tsx crash): still leave a sticky comment.
+          printf '<!-- ai-cr -->\n## AI code review could not run\n\nThe reviewer exited without output. See the workflow logs.\n' > "$OUT_DIR/comment.md"
+          verdict=error
+        fi
+        echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
+
+    - name: Publish comment and labels
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR_NUMBER: ${{ inputs.pr-number }}
+        VERDICT: ${{ steps.verdict.outputs.verdict }}
+        COMMENT_FILE: ${{ runner.temp }}/ai-cr/comment.md
+      run: |
+        set -euo pipefail
+        repo="$GITHUB_REPOSITORY"
+
+        gh label create ai-cr:passed --repo "$repo" --color 0e8a16 --description "AI code review passed" --force
+        gh label create ai-cr:failed --repo "$repo" --color d73a4a --description "AI code review failed" --force
+        gh label create ai-cr:review --repo "$repo" --color c5def5 --description "Add to re-run the AI code review" --force
+
+        comment_id="$(gh api "repos/$repo/issues/$PR_NUMBER/comments" --paginate \
+          --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- ai-cr -->"))) | .id' \
+          | head -n 1)"
+        if [ -n "$comment_id" ]; then
+          gh api --method PATCH "repos/$repo/issues/comments/$comment_id" -F "body=@$COMMENT_FILE" > /dev/null
+          echo "Updated comment $comment_id"
+        else
+          gh pr comment "$PR_NUMBER" --repo "$repo" --body-file "$COMMENT_FILE"
+        fi
+
+        # Removing a label the PR does not have must not fail the step.
+        remove_label() { gh pr edit "$PR_NUMBER" --repo "$repo" --remove-label "$1" > /dev/null 2>&1 || true; }
+        case "$VERDICT" in
+          pass)
+            gh pr edit "$PR_NUMBER" --repo "$repo" --add-label ai-cr:passed
+            remove_label ai-cr:failed
+            ;;
+          fail)
+            gh pr edit "$PR_NUMBER" --repo "$repo" --add-label ai-cr:failed
+            remove_label ai-cr:passed
+            ;;
+          *)
+            remove_label ai-cr:passed
+            remove_label ai-cr:failed
+            ;;
+        esac
+        remove_label ai-cr:review
+
+    - name: Fail on reviewer error
+      if: steps.verdict.outputs.verdict == 'error'
+      shell: bash
+      run: |
+        echo "::error::The AI review could not run. See the 'Run reviewer' step log."
+        exit 1

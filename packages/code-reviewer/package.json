@@ -2,7 +2,7 @@
   "name": "@doodlefam/code-reviewer",
   "version": "0.1.0",
   "private": true,
-  "description": "AI code reviewer for DoodleFam pull requests (Vercel AI SDK + OpenRouter).",
+  "description": "AI code reviewer for DoodleFam pull requests (Claude Agent SDK).",
   "type": "module",
   "engines": {
     "node": ">=22"

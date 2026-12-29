@@ -57,6 +57,20 @@ DIFF_FILE=diff.patch PR_TITLE="..." PR_BODY="..." OUT_DIR=out npm run ci --prefi
 
 On success it writes `OUT_DIR/review.json` (`{ review, meta, verdict }`) and `OUT_DIR/comment.md` (the PR comment, first line `<!-- ai-cr -->`), and exits 0 for both `pass` and `fail`. When the review cannot run (empty diff, auth, budget, invalid output, out-of-range score) it writes a failure `comment.md`, sets `verdict=error`, logs the reason to stderr and exits 1.
 
+## GitHub Actions
+
+`.github/workflows/ai-review.yml` ("AI Code Review") calls the composite action `.github/actions/ai-reviewer/`, which:
+
+1. installs this package (`npm ci`) with Node from `.nvmrc`;
+2. writes `git diff origin/<base>...HEAD` to `$RUNNER_TEMP/pr.diff`;
+3. runs `npm run ci` (allowed to fail, so publishing still happens);
+4. creates or updates one PR comment (found by the `<!-- ai-cr -->` marker) and sets `ai-cr:passed` or `ai-cr:failed`; on `error` it removes both and always removes `ai-cr:review`;
+5. fails the job only when the verdict is `error`, so a `fail` verdict is informational, not blocking.
+
+It runs on PRs to `main` (opened, synchronize, reopened), when the label `ai-cr:review` is added (re-run), and on manual dispatch with `pr-number`. Fork PRs are skipped: they get no secrets.
+
+Setup: add the repository secret `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`). Do not add `ANTHROPIC_API_KEY`. The action's `model` input (default `claude-sonnet-5-5`) maps to `REVIEW_MODEL`.
+
 ## Tests
 
 ```bash

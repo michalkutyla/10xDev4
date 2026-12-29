@@ -51,6 +51,13 @@ Scripts: @package.json. Setup and Supabase: @README.md.
 
 See @.github/workflows/ci.yml (lint, `astro check`, build; isolation test + smoke against local Supabase; runs on `main`).
 
+`.github/workflows/ai-review.yml` ("AI Code Review") runs the code reviewer on PRs to `main` through the composite action `.github/actions/ai-reviewer/`. It posts one sticky comment (marker `<!-- ai-cr -->`, updated on every push) and one label, `ai-cr:passed` or `ai-cr:failed`.
+
+- Needs the repository secret `CLAUDE_CODE_OAUTH_TOKEN`, which the human creates with `claude setup-token`. Never add `ANTHROPIC_API_KEY` to the workflow: the SDK would prefer it.
+- Re-run: add the label `ai-cr:review` (the action removes it), or run the workflow manually with `pr-number`.
+- Informational, not blocking: the job is red only when the review could not run, not on a `fail` verdict.
+- Fork PRs are skipped (no secrets). Trigger on `pull_request` only, never `pull_request_target`; PR title and body reach scripts only via `env:`.
+
 ## Hard rules
 
 ### Production-access boundary (minimal permissions, human-on-irreversibles)
@@ -78,7 +85,7 @@ Write and fix E2E tests with `/10x-e2e` (the one-time setup, `/10x-e2e-setup`, i
 
 ### Code reviewer package
 
-`packages/code-reviewer/` is a standalone package (own `package.json`, `tsconfig.json`; excluded from the app's tsconfig) built on the **Claude Agent SDK**, not the AI SDK — where the lesson block below says AI SDK / `ai@7`, the project choice is `@anthropic-ai/claude-agent-sdk`. Its zod schema (`src/review-schema.ts`) is the contract for the CI gate and evals.
+`packages/code-reviewer/` is a standalone package (own `package.json`, `tsconfig.json`; excluded from the app's tsconfig) built on the **Claude Agent SDK**, not the AI SDK — where the lesson block below says AI SDK / `ai@7`, the project choice is `@anthropic-ai/claude-agent-sdk`. Its zod schema (`src/review-schema.ts`) is the contract for the CI gate and evals. CI calls `npm run ci` (`src/ci.ts`; env contract in the package README) from `.github/actions/ai-reviewer/action.yml`; the package itself never talks to GitHub.
 
 <!-- BEGIN @przeprogramowani/10x-cli -->
 
