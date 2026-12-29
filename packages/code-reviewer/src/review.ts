@@ -117,6 +117,11 @@ export async function review(input: ReviewInput, model = DEFAULT_MODEL): Promise
     if (message.subtype !== "success") {
       throw new Error(`Review failed (${message.subtype}): ${message.errors.join("; ")}`);
     }
+    // A run that never reached the model (e.g. no credentials) still ends as "success", flagged by
+    // is_error and with no structured output; its result text carries the real reason.
+    if (message.is_error || message.structured_output === undefined) {
+      throw new Error(`The agent returned no review: ${message.result || "no structured output"}`);
+    }
     const parsed = ReviewResult.safeParse(message.structured_output);
     if (!parsed.success) throw new Error(`Invalid structured output: ${parsed.error.message}`);
     return {
