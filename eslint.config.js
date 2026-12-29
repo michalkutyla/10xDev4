@@ -89,6 +89,18 @@ const scriptsConfig = defineConfig({
   rules: { "no-console": "off" },
 });
 
+// Standalone CLI packages (own package.json and tsconfig); console output is their interface.
+const packagesConfig = defineConfig({
+  files: ["packages/**/*.ts"],
+  rules: { "no-console": "off" },
+});
+
+// node:test's describe/it return promises the runner itself awaits.
+const packageTestsConfig = defineConfig({
+  files: ["packages/*/test/**/*.ts"],
+  rules: { "@typescript-eslint/no-floating-promises": "off" },
+});
+
 export default defineConfig(
   includeIgnoreFile(gitignorePath),
   // Agent skill tooling, not app code.
@@ -99,5 +111,7 @@ export default defineConfig(
   eslintPluginAstro.configs["flat/jsx-a11y-recommended"],
   astroConfig,
   scriptsConfig,
+  packagesConfig,
+  packageTestsConfig,
   eslintPluginPrettier,
 );
