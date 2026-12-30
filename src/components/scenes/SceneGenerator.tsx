@@ -4,9 +4,11 @@ import { Button } from "@/components/ui/button";
 import { ServerError } from "@/components/auth/ServerError";
 import { inputClass } from "@/components/ui/input";
 import { useElapsedSeconds } from "@/components/hooks/useElapsedSeconds";
+import { useAttemptSave, type AttemptSaveState } from "@/components/hooks/useAttemptSave";
+import { useSceneStream, type SceneStreamRoundResult } from "@/components/hooks/useSceneStream";
 import { MAX_ATTEMPTS_PER_SCENE, MAX_SCENE_CHARACTERS, MAX_SCENE_PROMPT_LENGTH } from "@/lib/scenes-constants";
 import { cn } from "@/lib/utils";
-import type { CharacterOption, GeneratedSceneResult } from "@/types";
+import type { CharacterOption, SceneRoundCharacter } from "@/types";
 
 /**
  * From this many seconds on, the progress region explains that a retry may be running.
@@ -14,8 +16,8 @@ import type { CharacterOption, GeneratedSceneResult } from "@/types";
  */
 const SLOW_THRESHOLD_SECONDS = 45;
 
-const NETWORK_ERROR_MESSAGE = "Could not reach the server. Check your connection and try again.";
-const UNEXPECTED_ERROR_MESSAGE = "Something went wrong. Please try again.";
+/** About how much of a failed feature's evidence the round list shows. */
+const EVIDENCE_MAX_LENGTH = 120;
 
 interface Props {
   characters: CharacterOption[];
@@ -24,10 +26,6 @@ interface Props {
 interface FieldErrors {
   characterIds?: string;
   scenePrompt?: string;
-}
-
-interface ApiErrorBody {
-  error?: { kind?: string; message?: string };
 }
 
 function FieldError({ message }: { message: string }) {
@@ -39,6 +37,173 @@ function FieldError({ message }: { message: string }) {
   );
 }
 
+function truncate(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+}
+
+/** A judge reason is `"feature: evidence"`; the feature is shown in full, the evidence shortened. */
+function FailedReason({ reason }: { reason: string }) {
+  const separator = reason.indexOf(": ");
+  if (separator === -1) return <li>{truncate(reason, EVIDENCE_MAX_LENGTH)}</li>;
+  return (
+    <li>
+      <span className="font-medium">{reason.slice(0, separator)}</span>:{" "}
+      {truncate(reason.slice(separator + 2), EVIDENCE_MAX_LENGTH)}
+    </li>
+  );
+}
+
+function RoundCharacter({ character }: { character: SceneRoundCharacter }) {
+  return (
+    <li className="space-y-0.5">
+      <p className={cn("font-hand text-lg", character.accepted ? "text-foreground" : "text-destructive")}>
+        <span aria-hidden="true">{character.accepted ? "✓" : "✗"}</span>{" "}
+        <span className="sr-only">{character.accepted ? "Passed:" : "Didn't pass:"} </span>
+        {character.name}
+      </p>
+      {character.reasons.length > 0 ? (
+        <ul className="text-muted-foreground ml-5 list-disc space-y-0.5 text-xs break-words">
+          {character.reasons.map((reason, index) => (
+            <FailedReason key={index} reason={reason} />
+          ))}
+        </ul>
+      ) : null}
+    </li>
+  );
+}
+
+interface AttemptSaveProps {
+  saveState: AttemptSaveState | undefined;
+  onSave: () => void;
+}
+
+/** "Save to gallery" for a rejected attempt; after the save, "Saved — Not verified" with a link to the gallery. */
+function AttemptSave({ attempt, saveState, onSave }: AttemptSaveProps & { attempt: number }) {
+  if (saveState?.status === "saved") {
+    return (
+      <p className="text-foreground flex flex-wrap items-center gap-x-2 text-sm">
+        <span className="font-medium">Saved — Not verified</span>
+        <a href="/gallery" className="text-foreground decoration-primary underline decoration-2 underline-offset-4">
+          Open gallery
+        </a>
+      </p>
+    );
+  }
+  const saving = saveState?.status === "saving";
+  return (
+    <div className="space-y-1">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={saving}
+        aria-label={`Save attempt ${attempt} to gallery`}
+        onClick={onSave}
+      >
+        {saving ? "Saving…" : "Save to gallery"}
+      </Button>
+      {saveState?.status === "error" ? (
+        <p className="text-destructive text-xs font-medium" role="alert">
+          {saveState.message}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * One finished round: its image, ✓ Passed / ✗ Didn't pass, the per-character verdicts and, for a rejected round
+ * whose image is stored, the save control. Outside the live region, so it is not read out line by line.
+ */
+function AttemptItem({
+  result,
+  saveState,
+  onSave,
+}: AttemptSaveProps & {
+  result: SceneStreamRoundResult;
+}) {
+  const passed = result.status === "accepted";
+  const checked = result.characters.length > 0;
+  return (
+    <li className="sketch-border bg-card flex flex-col gap-3 p-3 text-sm sm:flex-row">
+      {result.imageUrl ? (
+        <img
+          src={result.imageUrl}
+          alt={`Attempt ${result.attempt} image`}
+          className="border-border size-28 shrink-0 rounded-md border-2 object-cover"
+        />
+      ) : null}
+      <div className="min-w-0 flex-1 space-y-2">
+        <p className="text-foreground font-medium">
+          Attempt {result.attempt}:{" "}
+          {passed ? (
+            <span>
+              <span aria-hidden="true">✓</span> Passed
+            </span>
+          ) : result.status === "rejected" ? (
+            <span className="text-destructive">
+              <span aria-hidden="true">✗</span> Didn&apos;t pass
+            </span>
+          ) : (
+            <span className="text-muted-foreground">Could not be checked</span>
+          )}
+        </p>
+        {checked ? (
+          <ul className="space-y-1">
+            {result.characters.map((character) => (
+              <RoundCharacter key={character.name} character={character} />
+            ))}
+          </ul>
+        ) : null}
+        {result.status === "rejected" && result.imageUrl ? (
+          <AttemptSave attempt={result.attempt} saveState={saveState} onSave={onSave} />
+        ) : null}
+      </div>
+    </li>
+  );
+}
+
+function AttemptsList({
+  attempts,
+  saveStates,
+  onSave,
+}: {
+  attempts: SceneStreamRoundResult[];
+  saveStates: Readonly<Record<string, AttemptSaveState>>;
+  onSave: (attemptId: string) => void;
+}) {
+  return (
+    <section aria-labelledby="attempts-heading" className="space-y-2">
+      <h2 id="attempts-heading" className="font-hand text-foreground text-xl">
+        Attempts
+      </h2>
+      <ul className="space-y-2">
+        {attempts.map((result) => (
+          <AttemptItem
+            key={result.attemptId}
+            result={result}
+            saveState={saveStates[result.attemptId]}
+            onSave={() => {
+              onSave(result.attemptId);
+            }}
+          />
+        ))}
+      </ul>
+      <p className="text-muted-foreground text-xs">Automatic check — can be wrong.</p>
+    </section>
+  );
+}
+
+/** One sentence for the live region: how the last round went, without the per-character detail. */
+function roundSummary(result: SceneStreamRoundResult): string {
+  if (result.status === "accepted") return `Round ${result.attempt}: all characters passed.`;
+  if (result.status === "failed" && result.characters.length === 0) {
+    return `Round ${result.attempt} could not be checked.`;
+  }
+  const failed = result.characters.filter((character) => !character.accepted).length;
+  return `Round ${result.attempt}: ${failed} of ${result.characters.length} characters didn't pass.`;
+}
+
 export default function SceneGenerator({ characters }: Props) {
   // The first character is checked by default, so the single-character flow needs no extra click.
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
@@ -46,10 +211,24 @@ export default function SceneGenerator({ characters }: Props) {
   );
   const [scenePrompt, setScenePrompt] = useState("");
   const [errors, setErrors] = useState<FieldErrors>({});
-  const [pending, setPending] = useState(false);
-  const [serverError, setServerError] = useState<string | null>(null);
-  const [scene, setScene] = useState<GeneratedSceneResult | null>(null);
+  const {
+    pending,
+    round,
+    lastResult,
+    attempts,
+    request,
+    scene,
+    error: serverError,
+    errorKind,
+    generate,
+  } = useSceneStream();
+  const { states: saveStates, save: saveAttempt, reset: resetSaves } = useAttemptSave();
   const elapsed = useElapsedSeconds(pending);
+  // Exhaustion saves nothing; the user may pick one of the stored attempts instead (S-08 Phase 5).
+  const canSaveAnAttempt =
+    !pending &&
+    errorKind === "no_matching_result" &&
+    attempts.some((result) => result.status === "rejected" && result.imageUrl !== null);
 
   const promptLength = scenePrompt.trim().length;
   // In list order, the order the server would sort them in anyway (by name).
@@ -89,36 +268,8 @@ export default function SceneGenerator({ characters }: Props) {
   async function handleSubmit(e: React.SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
     if (pending || !validate()) return;
-
-    setPending(true);
-    setServerError(null);
-    // Drop the previous scene so a failed request never leaves an earlier image next to its error.
-    setScene(null);
-
-    try {
-      const response = await fetch("/api/scenes", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ characterIds, scenePrompt }),
-      });
-
-      let body: unknown = null;
-      try {
-        body = await response.json();
-      } catch {
-        // Non-JSON response (e.g. a proxy error page); handled below.
-      }
-
-      if (response.ok && body && typeof body === "object" && "scene" in body) {
-        setScene((body as { scene: GeneratedSceneResult }).scene);
-      } else {
-        setServerError((body as ApiErrorBody | null)?.error?.message ?? UNEXPECTED_ERROR_MESSAGE);
-      }
-    } catch {
-      setServerError(NETWORK_ERROR_MESSAGE);
-    } finally {
-      setPending(false);
-    }
+    resetSaves();
+    await generate({ characterIds, scenePrompt });
   }
 
   return (
@@ -205,6 +356,11 @@ export default function SceneGenerator({ characters }: Props) {
         </div>
 
         <ServerError message={serverError} />
+        {canSaveAnAttempt ? (
+          <p className="text-foreground text-sm">
+            You can save one of the attempts below to your gallery. It will be marked &quot;Not verified&quot;.
+          </p>
+        ) : null}
 
         {/* Mirrors `SubmitButton`, which relies on `useFormStatus` and only tracks native form actions. */}
         <Button type="submit" size="lg" disabled={pending} className="w-full">
@@ -227,10 +383,16 @@ export default function SceneGenerator({ characters }: Props) {
           <div className="border-border bg-muted flex items-start gap-3 rounded-xl border-2 border-dashed p-4 text-sm">
             <span className="border-primary/30 border-t-primary mt-0.5 size-5 shrink-0 animate-spin rounded-full border-2" />
             <div className="space-y-1">
+              {round ? (
+                <p className="font-hand text-foreground text-lg">
+                  Round {round.attempt} of {round.maxAttempts}
+                </p>
+              ) : null}
               <p className="text-foreground">
                 Generating and checking your scene…{" "}
                 <span className="inline-block min-w-[3ch] font-semibold tabular-nums">{elapsed}</span>s
               </p>
+              {lastResult ? <p className="text-foreground">{roundSummary(lastResult)}</p> : null}
               {characterIds.length > 1 ? (
                 <p className="text-muted-foreground">
                   A scene with {characterIds.length} characters can take up to about 2 minutes. Please keep this tab
@@ -269,8 +431,29 @@ export default function SceneGenerator({ characters }: Props) {
           <figcaption className="space-y-1 text-sm">
             <p className="font-hand text-foreground text-lg">{scene.characterNames.join(", ")}</p>
             <p className="text-foreground break-words whitespace-pre-line">{scene.prompt}</p>
+            {scene.verified ? null : (
+              <div className="border-destructive bg-destructive-soft space-y-1 rounded-lg border-2 border-dashed p-3">
+                <p className="text-destructive flex items-center gap-1 font-medium">
+                  <CircleAlert className="size-4" />
+                  Not verified
+                </p>
+                {scene.failedCharacters.length > 0 ? (
+                  <p className="text-foreground">Didn&apos;t pass: {scene.failedCharacters.join(", ")}</p>
+                ) : null}
+              </div>
+            )}
           </figcaption>
         </figure>
+      ) : null}
+
+      {attempts.length > 0 ? (
+        <AttemptsList
+          attempts={attempts}
+          saveStates={saveStates}
+          onSave={(attemptId) => {
+            if (request) void saveAttempt(attemptId, request);
+          }}
+        />
       ) : null}
     </div>
   );

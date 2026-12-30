@@ -85,7 +85,7 @@ export interface CharacterDetail {
 
 // --- Scenes (S-02) ---
 
-/** A freshly generated and saved scene, as returned by `POST /api/scenes`. */
+/** A freshly saved scene, as returned by `POST /api/scenes` and `POST /api/scenes/attempts/[id]/save`. */
 export interface GeneratedSceneResult {
   id: string;
   /** The scene's character names, in link `position` order. */
@@ -95,7 +95,40 @@ export interface GeneratedSceneResult {
   imageUrl: string | null;
   /** ISO 8601 timestamp. */
   createdAt: string;
+  /** `false` for a rejected attempt the user saved to the gallery (S-08). */
+  verified: boolean;
+  /** Characters the judge rejected in the saved image, in link `position` order; `[]` when verified. */
+  failedCharacters: string[];
 }
+
+/** One character's judge verdict in a finished round of `POST /api/scenes` (S-08). */
+export interface SceneRoundCharacter {
+  name: string;
+  accepted: boolean;
+  /** The failed features as `"feature: evidence"`; `[]` when accepted. */
+  reasons: string[];
+}
+
+/**
+ * One line of the `POST /api/scenes` NDJSON stream (S-08). Rounds report `round_started` and `round_result`; the
+ * stream always ends with exactly one `done`, which is the request's result (the HTTP status is 200 regardless).
+ */
+export type SceneStreamEvent =
+  | { type: "round_started"; attempt: number; maxAttempts: number }
+  | {
+      type: "round_result";
+      attempt: number;
+      /** The round's attempt id; a rejected attempt is saved with `POST /api/scenes/attempts/<attemptId>/save`. */
+      attemptId: string;
+      status: "accepted" | "rejected" | "failed";
+      /** Every character's verdict; on a failed round only the judges that finished (possibly none). */
+      characters: SceneRoundCharacter[];
+      /** Signed URL of the round's stored image; `null` for a failed round or when storing it failed. */
+      imageUrl: string | null;
+      errorKind?: string;
+    }
+  | { type: "done"; ok: true; scene: GeneratedSceneResult }
+  | { type: "done"; ok: false; error: { kind: string; message: string } };
 
 /** One card of the scene gallery (`/gallery`), with a short-lived signed URL for the scene image. */
 export interface SceneGalleryItem {
@@ -107,6 +140,10 @@ export interface SceneGalleryItem {
   createdAt: string;
   /** Signed URL of the scene image; `null` when signing failed or the file is missing. */
   imageUrl: string | null;
+  /** `false` when any of the scene's links is `verified = false` (S-08). */
+  verified: boolean;
+  /** Names on the scene's `verified = false` links, in link `position` order; `[]` when verified. */
+  failedCharacters: string[];
 }
 
 /** The gallery's scene list, newest first, capped at `GALLERY_SCENE_LIMIT`. */

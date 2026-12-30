@@ -345,7 +345,7 @@ describe("cross-account isolation", () => {
     async function readLinkAsA() {
       const { data, error } = await a.client
         .from("scene_characters")
-        .select("scene_id, character_id, owner_id, position")
+        .select("scene_id, character_id, owner_id, position, verified")
         .eq("scene_id", aSceneId);
       expect(error).toBeNull();
       return data;
@@ -363,14 +363,30 @@ describe("cross-account isolation", () => {
 
     it("owner A can read its row (positive control)", async () => {
       expect(await readLinkAsA()).toEqual([
-        { scene_id: aSceneId, character_id: aCharacterId, owner_id: a.id, position: 0 },
+        { scene_id: aSceneId, character_id: aCharacterId, owner_id: a.id, position: 0, verified: true },
       ]);
     });
 
     it("B cannot select A's row", async () => {
-      const { data, error } = await b.client.from("scene_characters").select("scene_id").eq("scene_id", aSceneId);
+      const { data, error } = await b.client
+        .from("scene_characters")
+        .select("scene_id, verified")
+        .eq("scene_id", aSceneId);
       expect(error).toBeNull();
       expect(data).toEqual([]);
+    });
+
+    it("B cannot flip verified on A's row", async () => {
+      const { data, error } = await b.client
+        .from("scene_characters")
+        .update({ verified: false })
+        .eq("scene_id", aSceneId)
+        .select();
+      expect(error).toBeNull();
+      expect(data).toEqual([]);
+      expect(await readLinkAsA()).toEqual([
+        { scene_id: aSceneId, character_id: aCharacterId, owner_id: a.id, position: 0, verified: true },
+      ]);
     });
 
     it("B cannot update A's row", async () => {
@@ -382,7 +398,7 @@ describe("cross-account isolation", () => {
       expect(error).toBeNull();
       expect(data).toEqual([]);
       expect(await readLinkAsA()).toEqual([
-        { scene_id: aSceneId, character_id: aCharacterId, owner_id: a.id, position: 0 },
+        { scene_id: aSceneId, character_id: aCharacterId, owner_id: a.id, position: 0, verified: true },
       ]);
     });
 
@@ -525,6 +541,28 @@ describe("cross-account isolation", () => {
       ]);
     });
 
+    it("A can set image_path on its own row; B cannot set it on A's row", async () => {
+      // `image_path` (S-08 Phase 5) is an outcome column in the update grant; RLS still scopes it to the owner.
+      const ownPath = `${a.id}/attempts/${crypto.randomUUID()}/1.png`;
+      const { data: own, error: ownError } = await a.client
+        .from("scene_attempts")
+        .update({ image_path: ownPath })
+        .eq("id", attemptId)
+        .select("image_path");
+      expect(ownError).toBeNull();
+      expect(own).toEqual([{ image_path: ownPath }]);
+
+      const { data: foreign, error: foreignError } = await b.client
+        .from("scene_attempts")
+        .update({ image_path: `${b.id}/attempts/forged/1.png` })
+        .eq("id", attemptId)
+        .select("image_path");
+      expect(foreignError).toBeNull();
+      expect(foreign).toEqual([]);
+      const { data: reread } = await a.client.from("scene_attempts").select("image_path").eq("id", attemptId);
+      expect(reread).toEqual([{ image_path: ownPath }]);
+    });
+
     it("A cannot rewrite created_at on its own row (would reset the daily cap)", async () => {
       const { error } = await a.client
         .from("scene_attempts")
@@ -620,6 +658,34 @@ describe("cross-account isolation", () => {
       const { data, error } = await b.client.storage.from(BUCKET).download(scenePath);
       expect(error).not.toBeNull();
       expect(data).toBeNull();
+    });
+
+    it("A's attempts object is readable by A but not by B, and B cannot copy it into its own scenes", async () => {
+      // S-08 Phase 5: stored attempt images (kind `attempts`) and the save's copy into `scenes/`.
+      const attemptPath = `${a.id}/attempts/${crypto.randomUUID()}/1.png`;
+      const { error: uploadError } = await uploadPng(a.client, attemptPath);
+      expect(uploadError).toBeNull();
+      await expectADownloads(attemptPath);
+
+      const { data, error } = await b.client.storage.from(BUCKET).download(attemptPath);
+      expect(error).not.toBeNull();
+      expect(data).toBeNull();
+
+      const { data: bList, error: listError } = await b.client.storage.from(BUCKET).list(`${a.id}/attempts`);
+      expect(listError).toBeNull();
+      expect(bList).toEqual([]);
+
+      const copyTarget = `${b.id}/scenes/${crypto.randomUUID()}.png`;
+      const { error: copyError } = await b.client.storage.from(BUCKET).copy(attemptPath, copyTarget);
+      expect(copyError).not.toBeNull();
+      const { error: targetError } = await b.client.storage.from(BUCKET).download(copyTarget);
+      expect(targetError).not.toBeNull();
+
+      // Positive control: A can copy its own attempt into its own scenes.
+      const ownTarget = `${a.id}/scenes/${crypto.randomUUID()}.png`;
+      const { error: ownCopyError } = await a.client.storage.from(BUCKET).copy(attemptPath, ownTarget);
+      expect(ownCopyError).toBeNull();
+      await expectADownloads(ownTarget);
     });
 
     it("A cannot upload an object larger than the 4 MB bucket limit", async () => {

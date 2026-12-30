@@ -1,5 +1,6 @@
-// Shared harness for route-level integration tests of `POST /api/scenes`: real route, real services, real
-// local Supabase (RLS + storage policies), with OpenRouter stubbed at the `fetch` edge only.
+// Shared harness for route-level integration tests of `POST /api/scenes` and `POST /api/scenes/attempts/[id]/save`:
+// real routes, real services, real local Supabase (RLS + storage policies), with OpenRouter stubbed at the `fetch`
+// edge only.
 // Runs against LOCAL Supabase only (see guard below). Every test should use fresh accounts: attempt rows cannot
 // be deleted by design, so state from one test would leak into the daily count of the next.
 //
@@ -13,8 +14,9 @@ import { onTestFinished, vi } from "vitest";
 
 import { JUDGE_FEATURES } from "../../src/lib/services/ai/judge";
 import { OPENROUTER_BASE_URL } from "../../src/lib/services/ai/openrouter";
+import { POST as SAVE_ATTEMPT_POST } from "../../src/pages/api/scenes/attempts/[id]/save";
 import { POST } from "../../src/pages/api/scenes/index";
-import type { JudgeFeature } from "../../src/types";
+import type { JudgeFeature, SceneStreamEvent } from "../../src/types";
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_KEY;
@@ -35,7 +37,7 @@ const PASSWORD = "Route-Test-Passw0rd!";
 // A valid 1x1 transparent PNG (the bucket only accepts image MIME types); used as reference and as generated image.
 export const PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
-const PNG_BYTES = Uint8Array.from(atob(PNG_BASE64), (char) => char.charCodeAt(0));
+export const PNG_BYTES = Uint8Array.from(atob(PNG_BASE64), (char) => char.charCodeAt(0));
 
 // --- Accounts and fixtures -------------------------------------------------------------------------------------
 
@@ -119,6 +121,58 @@ export async function seedAttempts(account: Account, count: number, createdAt?: 
   if (error) throw error;
 }
 
+export interface StoredAttemptSeed {
+  status?: "pending" | "accepted" | "rejected" | "failed";
+  /** Backdates the row, e.g. past the attempt-image retention. */
+  createdAt?: Date;
+  characterResults?: { name: string; accepted: boolean; reasons: string[] }[] | null;
+  /** Upload a file to the attempt's path and record it as `image_path` (default `true`). */
+  withFile?: boolean;
+  costUsd?: number | null;
+  requestId?: string;
+  attemptNumber?: number;
+}
+
+export interface StoredAttempt {
+  id: string;
+  requestId: string;
+  /** The attempt's file path (`<uid>/attempts/<request_id>/<n>.png`), whether or not it was uploaded. */
+  imagePath: string;
+}
+
+/**
+ * Inserts one finished `scene_attempts` row through the user's own session, as the loop would leave it, with a PNG
+ * at its attempts path recorded as `image_path` (unless `withFile: false`).
+ */
+export async function seedStoredAttempt(account: Account, seed: StoredAttemptSeed = {}): Promise<StoredAttempt> {
+  const requestId = seed.requestId ?? crypto.randomUUID();
+  const attemptNumber = seed.attemptNumber ?? 1;
+  const imagePath = `${account.id}/attempts/${requestId}/${attemptNumber}.png`;
+  const withFile = seed.withFile ?? true;
+  if (withFile) {
+    const { error: uploadError } = await account.client.storage
+      .from(BUCKET)
+      .upload(imagePath, PNG_BYTES, { contentType: "image/png" });
+    if (uploadError) throw uploadError;
+  }
+  const { data, error } = await account.client
+    .from("scene_attempts")
+    .insert({
+      request_id: requestId,
+      attempt_number: attemptNumber,
+      generator_model: "seed/fixture",
+      status: seed.status ?? "rejected",
+      cost_usd: seed.costUsd ?? null,
+      character_results: seed.characterResults ?? null,
+      image_path: withFile ? imagePath : null,
+      ...(seed.createdAt ? { created_at: seed.createdAt.toISOString() } : {}),
+    })
+    .select("id")
+    .single<{ id: string }>();
+  if (error) throw error;
+  return { id: data.id, requestId, imagePath };
+}
+
 // --- OpenRouter stub -------------------------------------------------------------------------------------------
 
 /** One generate (`POST /images`) response: an accepted PNG, or an HTTP error status (e.g. 500, 429). */
@@ -137,6 +191,8 @@ export interface OpenRouterScript {
   judge?: JudgeOutcome | ((call: number, characterName: string | null) => JudgeOutcome);
   /** Delay before each generate response, to keep concurrent requests overlapping. */
   generateDelayMs?: number;
+  /** Every upload into an `attempts/` folder fails with HTTP 500 at the storage API (S-08 Phase 5). */
+  failAttemptUploads?: boolean;
 }
 
 export interface OpenRouterCalls {
@@ -198,10 +254,18 @@ export function stubOpenRouter(script: OpenRouterScript = {}): OpenRouterCalls {
 
   const stub = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = requestUrl(input);
+    const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+    if (
+      script.failAttemptUploads &&
+      method === "POST" &&
+      new URL(url).pathname.startsWith(`/storage/v1/object/${BUCKET}/`) &&
+      url.includes("/attempts/")
+    ) {
+      return jsonResponse({ statusCode: "500", error: "stubbed", message: "stubbed attempt upload failure" }, 500);
+    }
     if (!url.startsWith("https://openrouter.ai/")) {
       return realFetch(input, init);
     }
-    const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
 
     if (method === "POST" && url === `${OPENROUTER_BASE_URL}/images`) {
       calls.generateCalls++;
@@ -244,20 +308,64 @@ export function stubOpenRouter(script: OpenRouterScript = {}): OpenRouterCalls {
 
 // --- Route caller ----------------------------------------------------------------------------------------------
 
+export type DoneEvent = Extract<SceneStreamEvent, { type: "done" }>;
+
 export interface RouteResult {
   status: number;
-  body: Record<string, unknown>;
+  /** The JSON body of a response refused before the stream opened; `null` for an NDJSON stream. */
+  body: Record<string, unknown> | null;
+  /** Every NDJSON line of a streamed response, in order; `[]` for a JSON response. */
+  events: SceneStreamEvent[];
+  /** The stream's terminal event, when it arrived (`null` for a JSON response or a cancelled read). */
+  done: DoneEvent | null;
+}
+
+export interface CallOptions {
+  /** Becomes `request.signal`, as a client disconnect would abort it. */
+  signal?: AbortSignal;
+  /** Cancels the response stream (a closed tab) right after the first event this returns `true` for. */
+  cancelOn?: (event: SceneStreamEvent) => boolean;
+}
+
+/** Reads an NDJSON body line by line; stops early (cancelling the stream) when `cancelOn` matches. */
+async function readEvents(
+  stream: ReadableStream<Uint8Array>,
+  cancelOn?: (event: SceneStreamEvent) => boolean,
+): Promise<SceneStreamEvent[]> {
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+  const events: SceneStreamEvent[] = [];
+  let buffered = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    buffered += decoder.decode(value, { stream: !done });
+    const lines = buffered.split("\n");
+    buffered = lines.pop() ?? "";
+    for (const line of lines) {
+      if (line.trim() === "") continue;
+      const event = JSON.parse(line) as SceneStreamEvent;
+      events.push(event);
+      if (cancelOn?.(event)) {
+        await reader.cancel();
+        return events;
+      }
+    }
+    if (done) {
+      if (buffered.trim() !== "") throw new Error(`Unterminated NDJSON line: ${buffered}`);
+      return events;
+    }
+  }
 }
 
 /**
  * Calls the real exported `POST` of `/api/scenes`. The middleware does not run, so `locals.user` is set here from
- * the account (the route reads only its nullness and `id`); `null` means an anonymous request.
+ * the account (the route reads only its nullness and `id`); `null` means an anonymous request. A JSON response
+ * (refused before the stream) fills `body`; an NDJSON stream fills `events` and `done`.
  */
 export async function callScenesRoute(
   account: Account | null,
   body: unknown,
-  /** Becomes `request.signal`, as a client disconnect would abort it. */
-  signal?: AbortSignal,
+  options: CallOptions = {},
 ): Promise<RouteResult> {
   const headers = new Headers({ "Content-Type": "application/json" });
   if (account) headers.set("Cookie", account.cookieHeader);
@@ -265,7 +373,7 @@ export async function callScenesRoute(
     method: "POST",
     headers,
     body: JSON.stringify(body),
-    signal,
+    signal: options.signal,
   });
   const context = {
     request,
@@ -273,7 +381,50 @@ export async function callScenesRoute(
     cookies: { set: () => undefined },
   } as unknown as APIContext;
 
-  const response = await POST(context);
+  return readRouteResponse(await POST(context), options.cancelOn);
+}
+
+/** Turns a route response into a `RouteResult` by its content type (JSON, or NDJSON events). */
+export async function readRouteResponse(
+  response: Response,
+  cancelOn?: (event: SceneStreamEvent) => boolean,
+): Promise<RouteResult> {
+  const contentType = response.headers.get("Content-Type") ?? "";
+  if (contentType.startsWith("application/json")) {
+    return {
+      status: response.status,
+      body: (await response.json()) as Record<string, unknown>,
+      events: [],
+      done: null,
+    };
+  }
+  if (!contentType.startsWith("application/x-ndjson") || !response.body) {
+    throw new Error(`Unexpected route response type: "${contentType}"`);
+  }
+  const events = await readEvents(response.body, cancelOn);
+  const last = events.at(-1);
+  return { status: response.status, body: null, events, done: last?.type === "done" ? last : null };
+}
+
+/** Calls the real exported `POST` of `/api/scenes/attempts/[id]/save`; always a JSON response. */
+export async function callSaveAttemptRoute(
+  account: Account | null,
+  attemptId: string,
+  body: unknown,
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  const headers = new Headers({ "Content-Type": "application/json" });
+  if (account) headers.set("Cookie", account.cookieHeader);
+  const context = {
+    request: new Request(`http://localhost/api/scenes/attempts/${attemptId}/save`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+    }),
+    params: { id: attemptId },
+    locals: { user: account ? ({ id: account.id } as User) : null },
+    cookies: { set: () => undefined },
+  } as unknown as APIContext;
+  const response = await SAVE_ATTEMPT_POST(context);
   return { status: response.status, body: (await response.json()) as Record<string, unknown> };
 }
 
@@ -292,18 +443,28 @@ export async function listSceneFiles(account: Account): Promise<string[]> {
   return data.map((file) => file.name);
 }
 
+/** Whether the account can download `path` from the `images` bucket. */
+export async function fileExists(account: Account, path: string): Promise<boolean> {
+  const { error } = await account.client.storage.from(BUCKET).download(path);
+  return !error;
+}
+
 export interface AttemptReadBack {
+  id: string;
+  request_id: string;
+  attempt_number: number;
   status: string;
   created_at: string;
   error_kind: string | null;
   character_results: { name: string; accepted: boolean; reasons: string[] }[] | null;
+  image_path: string | null;
 }
 
 /** The account's `scene_attempts` rows, oldest first. */
 export async function listAttempts(account: Account): Promise<AttemptReadBack[]> {
   const { data, error } = await account.client
     .from("scene_attempts")
-    .select("status, created_at, error_kind, character_results")
+    .select("id, request_id, attempt_number, status, created_at, error_kind, character_results, image_path")
     .order("created_at", { ascending: true })
     .order("attempt_number", { ascending: true })
     .overrideTypes<AttemptReadBack[], { merge: false }>();
