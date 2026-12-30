@@ -231,15 +231,15 @@ Migrations now run automatically on merge, so the "backward-compatible migration
 
 #### Automated
 
-- [x] 1.1 Workflow YAML parses
-- [x] 1.2 No secrets interpolated inside `run:` blocks
-- [x] 1.3 Repo lint passes
-- [x] 1.4 Health check passes against a local production preview
-- [x] 1.5 Health check fails on a forced bad path
+- [x] 1.1 Workflow YAML parses — 1c13598
+- [x] 1.2 No secrets interpolated inside `run:` blocks — 1c13598
+- [x] 1.3 Repo lint passes — 1c13598
+- [x] 1.4 Health check passes against a local production preview — 1c13598
+- [x] 1.5 Health check fails on a forced bad path — 1c13598
 
 #### Manual
 
-- [x] 1.6 Wrangler rollback/deployments flags match the installed CLI help
+- [x] 1.6 Wrangler rollback/deployments flags match the installed CLI help — 1c13598
 
 ### Phase 2: Production go-live
 
