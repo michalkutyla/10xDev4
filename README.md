@@ -1,214 +1,171 @@
-# 10x Astro Starter
+<p align="center">
+  <img src="docs/assets/doodlefam-banner.svg" alt="DoodleFam: diary-comic scenes with characters that stay themselves" width="100%">
+</p>
 
-![](./public/template.png)
+# ✏️ DoodleFam
 
-A modern, opinionated starter template for building fast, accessible web applications.
+**Diary-comic scenes with characters that stay themselves.**
 
-## Tech Stack
+DoodleFam turns a short scene description into a hand-drawn, black-and-white diary-comic doodle starring _your_ recurring characters. You upload a reference drawing of each character once; after that you just write something like _"Tom and Grandma bake a lopsided cake"_, and DoodleFam draws the scene with Tom and Grandma looking the way they always do.
 
-- [Astro](https://astro.build/) v7 - Modern web framework with server-first rendering
-- [React](https://react.dev/) v19 - UI library for interactive components
-- [TypeScript](https://www.typescriptlang.org/) v6 - Type-safe JavaScript
-- [Tailwind CSS](https://tailwindcss.com/) v4 - Utility-first CSS framework
-- [Supabase](https://supabase.com/) - Authentication and backend-as-a-service
-- [Cloudflare Workers](https://workers.cloudflare.com/) - Edge deployment runtime
+Consumer image chats can do this too, but characters drift from one image to the next: the hair changes, the glasses vanish, the kid becomes as tall as the adults. DoodleFam splits **generation** from **judgement**. One model draws the scene, a second model from a different vendor checks every character against its reference, and you only get images that passed that check.
 
-## Prerequisites
+---
 
-- Node.js v22.14.0 (as specified in `.nvmrc`)
-- npm (comes with Node.js)
+## How it works
 
-## Getting Started
-
-1. Clone the repository:
-
-```bash
-git clone https://github.com/przeprogramowani/10x-astro-starter.git
-cd 10x-astro-starter
+```
+  scene prompt + 1–5 characters
+               │
+               ▼
+  ┌─────────────────────────┐      references are looked up by name,
+  │  Generator              │◄──── from your private storage
+  │  (OpenRouter image API) │
+  └────────────┬────────────┘
+               │ candidate image
+               ▼
+  ┌─────────────────────────┐      per character, per feature:
+  │  Judge                  │      hair · face · eyes · skin ·
+  │  (different vendor)     │      outfit · accessories · proportions
+  └────────────┬────────────┘
+               │ match / mismatch / not_visible + evidence
+               ▼
+  ┌─────────────────────────┐
+  │  computeVerdict (code)  │  ── rejected ──► retry (max 3 attempts)
+  └────────────┬────────────┘
+               │ accepted for every character
+               ▼
+        image saved to your gallery
 ```
 
-2. Install dependencies:
+- **The verdict is computed by code, not by the model.** The judge only fills in a checklist with evidence. Any mismatch on a critical feature (hair, face, outfit, accessories; plus proportions in multi-character scenes), or two minor ones, rejects the attempt.
+- **Cost guards.** Each scene gets at most 3 generate+judge attempts, and each account at most 60 attempts in a rolling 24-hour window. Every attempt is recorded with its cost.
+- **No silent failures.** If no attempt passes, you are told so. You never get a drifted image.
+- **Models** (`src/lib/services/ai/`): the generator defaults to `openai/gpt-image-2.5-flare`, picked in a spike because it is about 3× cheaper than Gemini with the same consistency. The judge is `anthropic/claude-haiku-4.5`.
+
+## Features
+
+|                           |                                                                                                                                  |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| 🧑‍🎨 **Characters**         | Create, edit and delete characters, each with a reference image.                                                                 |
+| 🎬 **Scenes**             | Describe a scene and pick 1–5 characters; each one is verified separately.                                                       |
+| 🖼️ **Gallery**            | Your accepted scenes, newest first.                                                                                              |
+| 🔒 **Per-user isolation** | Every table and file is scoped to its owner through Postgres RLS and storage policies, and a cross-account test suite guards it. |
+| 🤖 **AI code review**     | Every PR to `main` gets a structured review from a Claude Agent SDK reviewer (`packages/code-reviewer/`).                        |
+| 🚀 **Safe deploys**       | Push to `main` → CI → migrations → deploy → health check → automatic rollback on failure.                                        |
+
+## Tech stack
+
+| Layer     | Choice                                                                                                          |
+| --------- | --------------------------------------------------------------------------------------------------------------- |
+| Framework | [Astro](https://astro.build/) 7 (server output), [React](https://react.dev/) 19 for the interactive parts       |
+| Language  | [TypeScript](https://www.typescriptlang.org/) 6, [zod](https://zod.dev/) 4 for validation                       |
+| UI        | [Tailwind CSS](https://tailwindcss.com/) 4, [shadcn/ui](https://ui.shadcn.com/) ("new-york"), Patrick Hand font |
+| Backend   | [Supabase](https://supabase.com/): Auth, Postgres with RLS, a private storage bucket                            |
+| AI        | [OpenRouter](https://openrouter.ai/) for the generator and the judge                                            |
+| Runtime   | [Cloudflare Workers](https://workers.cloudflare.com/)                                                           |
+| Tests     | [Vitest](https://vitest.dev/) 5, [Playwright](https://playwright.dev/) with a local OpenRouter mock             |
+
+## Getting started
+
+### Prerequisites
+
+- Node.js **22.14.0** (see `.nvmrc`)
+- [Docker](https://www.docker.com/) with about 7 GB of RAM, for local Supabase
+- An [OpenRouter](https://openrouter.ai/) API key, if you want to generate real images
+
+### 1. Install
 
 ```bash
+git clone git@github.com:michalkutyla/10xDev4.git doodlefam
+cd doodlefam
 npm install
 ```
 
-3. Set up Supabase and configure environment variables — see [Supabase Configuration](#supabase-configuration) below.
-
-4. Create a `.dev.vars` file for local Cloudflare dev secrets:
+### 2. Start Supabase locally
 
 ```bash
-cp .env.example .dev.vars
+npx supabase start      # first run downloads the Docker images
+npx supabase db reset   # applies supabase/migrations/ (wipes local data)
 ```
 
-5. Run the development server:
+Studio runs at <http://localhost:54323>. To let new accounts sign in without confirming their email, turn off **Authentication → Email → Confirm email**.
 
-```bash
-npm run dev
-```
-
-## Available Scripts
-
-- `npm run dev` - Start development server (Cloudflare workerd runtime)
-- `npm run build` - Build for production
-- `npm run preview` - Preview production build
-- `npm run lint` - Run ESLint with type-checked rules
-- `npm run lint:fix` - Auto-fix ESLint issues
-- `npm run format` - Run Prettier
-- `npm test` - Run the vitest suite, including the cross-account isolation test (`tests/isolation.test.ts`; needs local Supabase running with migrations applied)
-- `npm run smoke` - Smoke test the auth flow against a running server (`BASE_URL`, defaults to `http://localhost:4321`)
-
-## Project Structure
-
-```md
-.
-├── src/
-│ ├── layouts/ # Astro layouts
-│ ├── pages/ # Astro pages
-│ │ └── api/ # API endpoints
-│ ├── components/ # UI components (Astro & React)
-│ └── assets/ # Static assets
-├── public/ # Public assets
-├── wrangler.jsonc # Cloudflare Workers config
-```
-
-## Supabase Configuration
-
-This project uses [Supabase](https://supabase.com/) for authentication. Environment variables are declared via Astro's `astro:env` schema and are treated as **server-only secrets** — they are never exposed to the client.
-
-### First-time setup (local, no cloud project needed)
-
-Requires [Docker](https://www.docker.com/) and ~7 GB RAM.
-
-1. Create your `.env` file:
+### 3. Configure the environment
 
 ```bash
 cp .env.example .env
+cp .env.example .dev.vars   # the Cloudflare runtime reads this one
 ```
 
-2. Initialize the local Supabase project (creates a `supabase/` config folder):
+| Variable                                     | Required       | Description                                                                             |
+| -------------------------------------------- | -------------- | --------------------------------------------------------------------------------------- |
+| `SUPABASE_URL`                               | ✅             | `http://127.0.0.1:54321` locally, or your project URL                                   |
+| `SUPABASE_KEY`                               | ✅             | The **anon** key. Never use `service_role`: the user's session is what makes RLS apply. |
+| `OPENROUTER_API_KEY`                         | for generation | Key for the generator and the judge                                                     |
+| `SPIKE_ENABLED`                              | –              | Turns on the experimental `/api/spike` endpoint. Keep it `false`.                       |
+| `E2E_USERNAME` / `E2E_PASSWORD` / `E2E_PORT` | for E2E        | Test account and port for Playwright                                                    |
+
+All variables are server-only secrets, declared in the `env.schema` in `astro.config.mjs`.
+
+### 4. Run it
 
 ```bash
-npx supabase init
+npm run dev   # http://localhost:4321
 ```
 
-3. Start the local stack (downloads Docker images on first run):
+## Scripts
 
-```bash
-npx supabase start
-```
+| Command                             | What it does                                                              |
+| ----------------------------------- | ------------------------------------------------------------------------- |
+| `npm run dev`                       | Dev server on the Cloudflare workerd runtime                              |
+| `npm run build` / `npm run preview` | Production build and a local preview of it                                |
+| `npm run lint` / `npm run lint:fix` | ESLint with type-checked rules                                            |
+| `npm run format`                    | Prettier                                                                  |
+| `npx astro sync && npx astro check` | Type check (also runs in CI)                                              |
+| `npm test`                          | Vitest, including the cross-account isolation test (needs local Supabase) |
+| `npx playwright test`               | E2E suite against a production build, with OpenRouter mocked              |
+| `npm run smoke`                     | HTTP smoke test of the auth flow against a running server (`BASE_URL`)    |
+| `npm run health-check`              | Read-only production health check (`BASE_URL`)                            |
 
-4. Copy the credentials printed by the CLI into your `.env` and `.dev.vars`:
+Husky and lint-staged autofix staged files on commit.
 
-```
-SUPABASE_URL=http://127.0.0.1:54321
-SUPABASE_KEY=<anon key from CLI output>
-```
-
-5. To stop the stack when done:
-
-```bash
-npx supabase stop
-```
-
-The local Studio UI is available at `http://localhost:54323`.
-
-Database migrations live in `supabase/migrations/` (tables with row level security and the private `images` storage bucket). Apply them to the local stack — this recreates the local database, so any local data is lost:
-
-```bash
-npx supabase db reset
-```
-
-### Using a cloud Supabase project instead
-
-If you prefer to use a hosted Supabase project, add these variables to your `.env` and `.dev.vars` files:
-
-| Variable       | Description                                                |
-| -------------- | ---------------------------------------------------------- |
-| `SUPABASE_URL` | Project URL from Supabase dashboard → Settings → API       |
-| `SUPABASE_KEY` | `anon` public key from Supabase dashboard → Settings → API |
+## Project structure
 
 ```
-SUPABASE_URL=https://<project-ref>.supabase.co
-SUPABASE_KEY=<anon-key>
+src/
+├── pages/                # Astro pages + API routes (api/characters, api/scenes, api/auth)
+├── components/           # Astro layout + React islands (characters/, scenes/, ui/)
+├── lib/
+│   ├── services/         # characters, scenes, scene attempts
+│   │   └── ai/           # OpenRouter client, generator, judge
+│   └── supabase.ts       # SSR client with cookie sessions
+├── middleware.ts         # resolves the user, protects routes
+└── types.ts              # shared entities and DTOs
+supabase/migrations/      # schema, RLS policies, storage bucket
+tests/                    # vitest suites + e2e/ (Playwright)
+packages/code-reviewer/   # standalone AI PR reviewer (Claude Agent SDK)
+scripts/                  # smoke, health check, model bake-off scripts
+context/                  # product docs: PRD, roadmap, change plans, lessons
 ```
 
-### Email confirmation in local development
+## Data isolation
 
-By default Supabase requires email confirmation before a user can sign in. To skip this during local development:
+Every user-owned table has `owner_id uuid not null default auth.uid()` and one RLS policy per operation, keyed on `auth.uid() = owner_id`. Every file goes to the private `images` bucket under `<user_id>/<kind>/<file>`, and the storage policies check the first path segment. `tests/isolation.test.ts` signs in as two accounts and proves that neither can read, change or delete the other's rows or files. The names this depends on are listed in [`docs/reference/contract-surfaces.md`](docs/reference/contract-surfaces.md).
 
-1. Open the Supabase dashboard for your project
-2. Go to **Authentication → Email → Confirm email**
-3. Toggle it **off**
+## CI/CD
 
-Users can then sign in immediately after sign-up without clicking a confirmation link.
+- **CI** (`.github/workflows/ci.yml`), on pushes and PRs to `main`: lint, type check, code-reviewer tests, `astro check`, build; then local Supabase → isolation test → production preview → smoke test.
+- **AI Code Review** (`.github/workflows/ai-review.yml`), on PRs: posts one sticky review comment and the label `ai-cr:passed` or `ai-cr:failed`. It is informational and does not block merging. Add the label `ai-cr:review` to re-run it.
+- **Deploy** (`.github/workflows/deploy.yml`), after green CI on `main`: build → `supabase db push` (a dry run is logged first) → `wrangler deploy` → health check → `wrangler rollback` if the health check fails.
 
-### Auth routes
+> Migrations must stay backward-compatible with the previous release, because a rollback reverts code, not the database.
 
-| Route                 | Description                                                             |
-| --------------------- | ----------------------------------------------------------------------- |
-| `/auth/signin`        | Email/password sign-in form                                             |
-| `/auth/signup`        | Email/password sign-up form                                             |
-| `/auth/confirm-email` | Post-signup "check your inbox" page                                     |
-| `/dashboard`          | Example protected page (redirects to `/auth/signin` if unauthenticated) |
+The required secrets and the rollback drill are described in `CLAUDE.md` under **Deploy**.
 
-Route protection is handled in `src/middleware.ts`. Add paths to the `PROTECTED_ROUTES` array there to require authentication.
+## How this project is built
 
-## Deployment
-
-This project deploys to [Cloudflare Workers](https://workers.cloudflare.com/).
-
-1. Build the project:
-
-```bash
-npm run build
-```
-
-2. Deploy with Wrangler:
-
-```bash
-npx wrangler deploy
-```
-
-Set `SUPABASE_URL` and `SUPABASE_KEY` as secrets in your Cloudflare dashboard or via `npx wrangler secret put`.
-
-### Automated production deploy
-
-`.github/workflows/deploy.yml` deploys production after every green CI run of a push to `main`, using the exact commit CI verified:
-
-1. build;
-2. apply Supabase migrations with `supabase db push --db-url` (a `--dry-run` is logged first);
-3. record the live Worker version, then `wrangler deploy`;
-4. `npm run health-check` against `PRODUCTION_URL` (read-only: `/` and `/auth/signin` return 200, `/dashboard` redirects to `/auth/signin`);
-5. if the health check fails, `wrangler rollback` to the recorded version, and the run ends red.
-
-It needs a GitHub Environment named `production` with the secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `SUPABASE_DB_URL` (Supabase dashboard → Connect → Session pooler; IPv4, password included and percent-encoded), `SUPABASE_URL`, `SUPABASE_KEY` and the variable `PRODUCTION_URL`.
-
-Migrations must be backward-compatible with the previous release, because rollback reverts only code.
-
-Rollback drill: run the Deploy workflow manually with `rollback-drill` checked. The health check then also requires a missing page (`/__rollback-drill`), fails, and the workflow rolls back to the previous version.
-
-Run the health check yourself with `BASE_URL=<url> npm run health-check`.
-
-## Smoke test
-
-`scripts/smoke.mjs` is a dependency-free Node script that walks the whole auth flow (sign-up, sign-in, protected page, sign-out) over HTTP. Run it against the dev server or the production preview after dependency upgrades:
-
-```bash
-npm run dev            # or: npm run build && npm run preview
-BASE_URL=http://localhost:4321 npm run smoke
-```
-
-It needs a reachable Supabase instance (local or cloud) with email confirmation disabled.
-
-> **Note:** this script exists primarily to guard the development of the starter itself — it is a fast sanity check that dependency upgrades did not break the build, the Cloudflare adapter or the Supabase auth flow. It is **not** a substitute for a real test suite. Once you build your own product on top of this starter, add proper tests (unit, integration, end-to-end) suited to your application.
-
-## CI
-
-GitHub Actions runs two jobs on every push and PR to `master`:
-
-- **ci** — lint, `astro check` and build. Configure `SUPABASE_URL` and `SUPABASE_KEY` as repository secrets for the build step.
-- **smoke** — starts a local Supabase via the Supabase CLI (with storage), runs `npm test` (cross-account isolation test), builds, serves the production preview on the Cloudflare runtime and runs `npm run smoke` against it. No secrets required.
+DoodleFam was built during the [10xDevs](https://10xdevs.pl/) course in an AI-assisted workflow. Each feature goes through `context/changes/<id>/` (plan → implement → review) and is then archived in `context/archive/`. The PRD and the roadmap are in `context/foundation/`. Agent guidance is in [`CLAUDE.md`](CLAUDE.md) and [`AGENTS.md`](AGENTS.md).
 
 ## License
 
