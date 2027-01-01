@@ -29,7 +29,7 @@ inputs:
 
 outputs:
   verdict:
-    description: "pass, fail or error"
+    description: "pass, fail, skipped (nothing reviewable in the diff) or error"
     value: ${{ steps.verdict.outputs.verdict }}
 
 runs:
@@ -46,6 +46,7 @@ runs:
       run: npm ci --prefix "$GITHUB_WORKSPACE/packages/code-reviewer"
 
     - name: Compute PR diff
+      id: diff
       shell: bash
       env:
         BASE_REF: ${{ inputs.base-ref }}
@@ -58,9 +59,13 @@ runs:
           ':(exclude).claude/**' ':(exclude).agents/**' ':(exclude)context/**' \
           ':(glob,exclude)**/package-lock.json' > "$RUNNER_TEMP/pr.diff"
         echo "Diff: $(wc -l < "$RUNNER_TEMP/pr.diff") lines"
+        # A PR that only touches excluded paths (docs in context/, agent tooling, lockfiles) has
+        # nothing to review: skip the model call instead of failing the job.
+        if [ -s "$RUNNER_TEMP/pr.diff" ]; then echo "empty=false" >> "$GITHUB_OUTPUT"; else echo "empty=true" >> "$GITHUB_OUTPUT"; fi
 
     - name: Run reviewer
       id: review
+      if: steps.diff.outputs.empty != 'true'
       continue-on-error: true
       shell: bash
       env:
@@ -77,12 +82,18 @@ runs:
       shell: bash
       env:
         REVIEW_VERDICT: ${{ steps.review.outputs.verdict }}
+        DIFF_EMPTY: ${{ steps.diff.outputs.empty }}
         OUT_DIR: ${{ runner.temp }}/ai-cr
       run: |
         set -euo pipefail
+        mkdir -p "$OUT_DIR"
+        if [ "$DIFF_EMPTY" = "true" ]; then
+          printf '<!-- ai-cr -->\n## ⏭️ AI code review: skipped\n\nThis PR only changes paths the reviewer excludes (`.claude/`, `.agents/`, `context/`, `package-lock.json`), so there is no code to review.\n' > "$OUT_DIR/comment.md"
+          echo "verdict=skipped" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
         verdict="${REVIEW_VERDICT:-error}"
         case "$verdict" in pass | fail | error) ;; *) verdict=error ;; esac
-        mkdir -p "$OUT_DIR"
         if [ ! -s "$OUT_DIR/comment.md" ]; then
           # The reviewer died before writing anything (e.g. npm/tsx crash): still leave a sticky comment.
           printf '<!-- ai-cr -->\n## AI code review could not run\n\nThe reviewer exited without output. See the workflow logs.\n' > "$OUT_DIR/comment.md"

@@ -62,9 +62,9 @@ On success it writes `OUT_DIR/review.json` (`{ review, meta, verdict }`) and `OU
 `.github/workflows/ai-review.yml` ("AI Code Review") calls the composite action `.github/actions/ai-reviewer/`, which:
 
 1. installs this package (`npm ci`) with Node from `.nvmrc`;
-2. writes `git diff origin/<base>...HEAD` to `$RUNNER_TEMP/pr.diff`;
-3. runs `npm run ci` (allowed to fail, so publishing still happens);
-4. creates or updates one PR comment (found by the `<!-- ai-cr -->` marker) and sets `ai-cr:passed` or `ai-cr:failed`; on `error` it removes both and always removes `ai-cr:review`;
+2. writes `git diff origin/<base>...HEAD` to `$RUNNER_TEMP/pr.diff`, excluding `.claude/`, `.agents/`, `context/` and `package-lock.json`;
+3. runs `npm run ci` (allowed to fail, so publishing still happens), unless that diff is empty: then the verdict is `skipped` and the comment says there is no code to review;
+4. creates or updates one PR comment (found by the `<!-- ai-cr -->` marker) and sets `ai-cr:passed` or `ai-cr:failed`; on `error` or `skipped` it removes both and always removes `ai-cr:review`;
 5. fails the job only when the verdict is `error`, so a `fail` verdict is informational, not blocking.
 
 It runs on PRs to `main` (opened, synchronize, reopened), when the label `ai-cr:review` is added (re-run), and on manual dispatch with `pr-number`. Fork PRs are skipped: they get no secrets.
