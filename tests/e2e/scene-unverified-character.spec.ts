@@ -12,7 +12,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { createCharacterViaApi, deleteOwnedData, signUpFreshAccount, type FreshAccount } from "./support/fresh-account";
 import { expectMockAnswered, readMockCalls } from "./support/mock-calls";
 
-const MAX_ATTEMPTS = 3;
+const MAX_ATTEMPTS = 2;
 
 // Attempt rows can't be deleted and count against a daily cap, so this test runs as its own fresh account
 // instead of the shared saved session.
@@ -90,7 +90,7 @@ test.describe("S-08 per-character verdicts: one character fails the check", () =
     await expect(page.getByText("Automatic check — can be wrong.")).toBeVisible();
 
     // Every round rejects the same character: nothing is saved, and every attempt can be saved.
-    await expect(page.getByText(/couldn't get an image that keeps your characters' look after 3 tries/i)).toBeVisible();
+    await expect(page.getByText(/couldn't get an image that keeps your characters' look after 2 tries/i)).toBeVisible();
     await expect(page.getByRole("img", { name: imageName })).toHaveCount(0);
     await expect(attempts.getByRole("button", { name: /^Save attempt \d to gallery$/ })).toHaveCount(MAX_ATTEMPTS);
 

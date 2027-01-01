@@ -98,7 +98,7 @@ describe("POST /api/scenes/attempts/[id]/save", () => {
       .single<{ image_path: string; cost_usd: number | null }>();
     expect(rowError).toBeNull();
     expect(row?.image_path).toBe(`${account.id}/scenes/${second.id}.png`);
-    // The request's total: 3 rounds x (generate 0.01 + 2 judges x 0.004).
+    // The request's total: MAX_ATTEMPTS_PER_SCENE rounds x (generate 0.01 + 2 judges x 0.004).
     expect(row?.cost_usd).toBeCloseTo(MAX_ATTEMPTS_PER_SCENE * 0.018);
   });
 

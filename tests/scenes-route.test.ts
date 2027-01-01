@@ -177,18 +177,18 @@ describe("POST /api/scenes (route integration)", () => {
       expect(await listAttempts(account)).toHaveLength(DAILY_ATTEMPT_LIMIT);
     });
 
-    it("stops mid-request when the limit is reached (boundary: limit - 2)", async () => {
-      // Regression: an off-by-one in `>=` or in the window maths. Rounds 1-2 run, the round-3 check fires.
+    it("stops mid-request when the limit is reached (boundary: limit - 1)", async () => {
+      // Regression: an off-by-one in `>=` or in the window maths. Round 1 runs, the round-2 check fires.
       // The stream is already open by then, so the limit arrives in `done` (S-08).
       const { account, characterId } = await accountWithCharacter("daily-boundary");
-      await seedAttempts(account, DAILY_ATTEMPT_LIMIT - 2);
+      await seedAttempts(account, DAILY_ATTEMPT_LIMIT - 1);
       const calls = stubOpenRouter({ generate: "image", judge: "reject" });
 
       const result = await generateSceneFor(account, characterId);
 
       expect(expectStreamError(result)).toMatchObject({ kind: "daily_limit" });
-      expect(eventTrail(result.events)).toEqual(everyRound("rejected", 2));
-      expect(calls).toEqual({ generateCalls: 2, judgeCalls: 2 });
+      expect(eventTrail(result.events)).toEqual(everyRound("rejected", 1));
+      expect(calls).toEqual({ generateCalls: 1, judgeCalls: 1 });
       expect(await listAttempts(account)).toHaveLength(DAILY_ATTEMPT_LIMIT);
     });
 

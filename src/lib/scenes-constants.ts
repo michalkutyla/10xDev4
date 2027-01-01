@@ -8,7 +8,7 @@ export const MAX_SCENE_PROMPT_LENGTH = 1000;
 export const MAX_SCENE_CHARACTERS = 5;
 
 /** Maximum generate+judge attempts for one scene request (counted in `scene_attempts`). */
-export const MAX_ATTEMPTS_PER_SCENE = 3;
+export const MAX_ATTEMPTS_PER_SCENE = 2;
 
 /** Maximum generate+judge attempts per account within the rolling daily window. */
 export const DAILY_ATTEMPT_LIMIT = 60;

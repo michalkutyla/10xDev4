@@ -16,9 +16,9 @@ import { expectMockAnswered, readMockCalls } from "./support/mock-calls";
 
 // The mock's judge rejects every image generated for a prompt carrying this marker.
 const JUDGE_REJECTS = "[e2e:judge-rejects]";
-const EXHAUSTED_MESSAGE = /couldn't get an image that keeps your character's look after 3 tries/i;
+const EXHAUSTED_MESSAGE = /couldn't get an image that keeps your character's look after 2 tries/i;
 const SAVE_HINT = /You can save one of the attempts below to your gallery/;
-const MAX_ATTEMPTS = 3;
+const MAX_ATTEMPTS = 2;
 
 // Attempt rows can't be deleted and count against a daily cap, so this test runs as its own fresh account
 // instead of the shared saved session.
@@ -106,7 +106,7 @@ test.describe("risk #2: judge exhaustion saves nothing until the user saves one 
     await expect(galleryTab.getByRole("img", { name: rejectedSceneName })).toHaveCount(0);
     await galleryTab.close();
 
-    // Save attempt 2: it becomes "Saved — Not verified"; the other attempts can still be saved.
+    // Save attempt 2: it becomes "Saved — Not verified"; attempt 1 can still be saved.
     const saved = page.waitForResponse(
       (res) => /\/api\/scenes\/attempts\/[^/]+\/save$/.test(res.url()) && res.request().method() === "POST",
     );
@@ -114,7 +114,7 @@ test.describe("risk #2: judge exhaustion saves nothing until the user saves one 
     expect((await saved).status()).toBe(201);
     await expect(attempts.getByText("Saved — Not verified", { exact: true })).toHaveCount(1);
     await expect(attempts.getByRole("button", { name: "Save attempt 2 to gallery" })).toHaveCount(0);
-    await expect(attempts.getByRole("button", { name: /^Save attempt [13] to gallery$/ })).toHaveCount(2);
+    await expect(attempts.getByRole("button", { name: "Save attempt 1 to gallery" })).toHaveCount(1);
 
     // The gallery now shows exactly one scene for the rejected prompt, labelled Not verified; the accepted one isn't.
     await attempts.getByRole("link", { name: "Open gallery" }).click();
