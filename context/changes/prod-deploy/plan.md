@@ -245,7 +245,7 @@ Migrations now run automatically on merge, so the "backward-compatible migration
 
 #### Manual
 
-- [ ] 2.1 Environment `production` with all secrets and `PRODUCTION_URL` exists
-- [ ] 2.2 First deploy after merging the Phase 1 PR is green
-- [ ] 2.3 Merging #11 applies the S-08 migrations, deploys and passes the health check
-- [ ] 2.4 Rollback drill rolls back and the previous version serves traffic
+- [x] 2.1 Environment `production` with all secrets and `PRODUCTION_URL` exists
+- [x] 2.2 First deploy after merging the Phase 1 PR is green
+- [x] 2.3 Merging #11 applies the S-08 migrations, deploys and passes the health check
+- [x] 2.4 Rollback drill rolls back and the previous version serves traffic
