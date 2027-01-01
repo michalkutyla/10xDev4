@@ -1,6 +1,7 @@
 // Judge-verified generation loop (S-03, S-06): up to MAX_ATTEMPTS_PER_SCENE rounds of generate -> judge every
 // character, stopping at the first image in which every character is accepted. Every round is counted in
-// `scene_attempts` before the paid call is made.
+// `scene_attempts` before the paid call is made. S-08 Phase 5: every judged round's image is stored (`storeImage`),
+// so the user can see each attempt and save a rejected one; nothing is kept in memory past its round.
 // Pure orchestration with injected dependencies (generator, judge, attempt store, clock), so every branch is
 // unit-testable without Supabase or network. Free of `astro:env` and of `@/` aliases, like the other services.
 
@@ -53,12 +54,28 @@ export interface SceneCharacter {
   reference: ImageInput;
 }
 
+/** A judged round's image, handed to `VerifiedGenerationDeps.storeImage`. */
+export interface AttemptImage {
+  attemptId: string;
+  requestId: string;
+  attemptNumber: number;
+  bytes: Uint8Array;
+  /** A media type the bucket accepts (checked by the loop before judging). */
+  mediaType: string;
+}
+
 export interface VerifiedGenerationDeps {
   /** One image with every character, references in `characters` order. */
   generate(characters: SceneCharacter[], scenePrompt: string): Promise<GeneratedImage>;
   /** Judges one character in the candidate; `otherCharacterCount` is 0 for a single-character scene. */
   judge(character: SceneCharacter, candidate: ImageInput, otherCharacterCount: number): Promise<JudgeResult>;
   attempts: AttemptStore;
+  /**
+   * Stores a judged round's image and records it on the attempt row (S-08 Phase 5); returns a URL to show it, or
+   * `null` when it is stored but cannot be shown. A throw is logged and leaves the round's outcome unchanged.
+   * Absent: images are not stored (every `imageUrl` is `null`).
+   */
+  storeImage?(image: AttemptImage): Promise<string | null>;
   now(): Date;
 }
 
@@ -72,7 +89,25 @@ export interface VerifiedGenerationInput {
   generatorModel: string;
   /** Aborted when the client goes away: no new round starts, and an interrupted round ends as `failed`/`aborted`. */
   signal?: AbortSignal;
+  /** Called synchronously at the start and at the end of every round (S-08); a throw is logged and ignored. */
+  onRound?: (event: RoundEvent) => void;
 }
+
+/** Progress of one round, reported through `VerifiedGenerationInput.onRound`. */
+export type RoundEvent =
+  | { type: "round_started"; attempt: number }
+  | {
+      type: "round_result";
+      attempt: number;
+      /** The round's `scene_attempts` row; a rejected attempt is saved to the gallery through it. */
+      attemptId: string;
+      status: AttemptStatus;
+      /** Every character's verdict; on a failed round only the judges that finished (possibly none). */
+      characters: CharacterVerdict[];
+      /** The stored image of a judged round; `null` for a failed round or when storing it failed. */
+      imageUrl: string | null;
+      errorKind?: string;
+    };
 
 export type VerifiedGenerationFailureKind = "no_matching_result" | "daily_limit" | "db_failed" | "unsupported_image";
 
@@ -86,6 +121,16 @@ export type VerifiedGenerationResult =
       /** Names rejected in the last rejected round; `[]` when no round was rejected. */
       failedCharacters: string[];
     };
+
+/**
+ * Whether the user's attempts in the rolling daily window have reached `DAILY_ATTEMPT_LIMIT`. Checked before every
+ * round, and once before the route opens its progress stream (S-08) so an exhausted budget is still a plain 429.
+ * Throws when the count fails.
+ */
+export async function dailyLimitReached(attempts: AttemptStore, now: Date): Promise<boolean> {
+  const since = new Date(now.getTime() - DAILY_ATTEMPT_WINDOW_HOURS * 60 * 60 * 1000);
+  return (await attempts.countSince(since)) >= DAILY_ATTEMPT_LIMIT;
+}
 
 /** Sum of the non-null costs, or `null` when every cost is null. */
 function sumKnownCosts(costs: (number | null)[]): number | null {
@@ -110,11 +155,14 @@ function roundFailure(failures: unknown[]): unknown {
 /**
  * Runs up to `MAX_ATTEMPTS_PER_SCENE` generate+judge rounds and returns the first image every character is accepted in.
  * Per round: abort check -> daily-cap check -> `pending` row -> generate (all references) -> media-type check ->
- * judge every character in parallel -> `computeVerdict` per character -> `combineSceneVerdict`.
+ * judge every character in parallel -> `computeVerdict` per character -> `combineSceneVerdict` -> finish the row ->
+ * store the judged image (`storeImage`, best effort).
  * `content_filtered`, `auth` and `rate_limit` errors abort the request (rethrown); so does an abort of `signal`
  * (rethrown as `aborted`, the interrupted round finished as `failed`). Other provider errors, from generate or any
  * judge, use up the attempt and the loop continues. When no round is accepted: `no_matching_result` if any round
- * was rejected, else the last failure (rethrown provider error, or `unsupported_image`).
+ * was rejected (nothing is saved; the user may save a stored attempt), else the last failure (rethrown provider
+ * error, or `unsupported_image`). `onRound` sees `round_started` once the round's row exists and `round_result` once
+ * it is finished and its image stored.
  */
 export async function runVerifiedGeneration(
   deps: VerifiedGenerationDeps,
@@ -133,6 +181,21 @@ export async function runVerifiedGeneration(
     totalCostUsd: sumKnownCosts(costs),
     failedCharacters: lastRejectedCharacters ?? [],
   });
+
+  // A progress listener can never fail the loop.
+  const report = (event: RoundEvent) => {
+    if (!input.onRound) return;
+    try {
+      input.onRound(event);
+    } catch (error) {
+      // eslint-disable-next-line no-console -- the plan logs errors via console.error (Workers observability)
+      console.error("[scenes] Round listener failed", {
+        requestId: input.requestId,
+        event: event.type,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  };
 
   // A rethrown provider error carries the attempts used and their cost, so the route can log them.
   const withLoopStats = (error: AiProviderError): AiProviderError => {
@@ -158,6 +221,22 @@ export async function runVerifiedGeneration(
     }
   };
 
+  // A failed upload is logged and only costs the attempt its picture; the round's outcome stays as judged.
+  const storeImage = async (image: AttemptImage): Promise<string | null> => {
+    if (!deps.storeImage) return null;
+    try {
+      return await deps.storeImage(image);
+    } catch (error) {
+      // eslint-disable-next-line no-console -- the plan logs errors via console.error (Workers observability)
+      console.error("[scenes] Failed to store attempt image", {
+        requestId: input.requestId,
+        attemptId: image.attemptId,
+        message: error instanceof Error ? error.message : String(error),
+      });
+      return null;
+    }
+  };
+
   for (let attemptNumber = 1; attemptNumber <= MAX_ATTEMPTS_PER_SCENE; attemptNumber++) {
     // 0. A closed tab starts no new round (and no new row).
     if (input.signal?.aborted) {
@@ -167,8 +246,7 @@ export async function runVerifiedGeneration(
     // 1. Daily cap, then 2. the counted row; no paid call happens without both.
     let attemptId: string;
     try {
-      const since = new Date(deps.now().getTime() - DAILY_ATTEMPT_WINDOW_HOURS * 60 * 60 * 1000);
-      if ((await deps.attempts.countSince(since)) >= DAILY_ATTEMPT_LIMIT) {
+      if (await dailyLimitReached(deps.attempts, deps.now())) {
         return result("daily_limit");
       }
       attemptId = await deps.attempts.start({
@@ -186,6 +264,7 @@ export async function runVerifiedGeneration(
       return result("db_failed");
     }
     attempts = attemptNumber;
+    report({ type: "round_started", attempt: attemptNumber });
 
     // This round's known costs: generate, then every judge that returned.
     const roundCosts: (number | null)[] = [];
@@ -202,6 +281,15 @@ export async function runVerifiedGeneration(
         costs.push(costUsd);
         lastFailure = "unsupported_image";
         await finish(attemptId, { status: "failed", costUsd, errorKind: "unsupported_image" });
+        report({
+          type: "round_result",
+          attempt: attemptNumber,
+          attemptId,
+          status: "failed",
+          characters: [],
+          imageUrl: null,
+          errorKind: "unsupported_image",
+        });
         continue;
       }
 
@@ -241,6 +329,21 @@ export async function runVerifiedGeneration(
         reasons: scene.reasons,
         characterResults: results,
       });
+      const imageUrl = await storeImage({
+        attemptId,
+        requestId: input.requestId,
+        attemptNumber,
+        bytes: image.bytes,
+        mediaType: image.mediaType,
+      });
+      report({
+        type: "round_result",
+        attempt: attemptNumber,
+        attemptId,
+        status: scene.accepted ? "accepted" : "rejected",
+        characters: results,
+        imageUrl,
+      });
       if (scene.accepted) {
         return { ok: true, image, attempts, totalCostUsd: sumKnownCosts(costs) };
       }
@@ -256,6 +359,15 @@ export async function runVerifiedGeneration(
         costUsd,
         errorKind,
         characterResults,
+      });
+      report({
+        type: "round_result",
+        attempt: attemptNumber,
+        attemptId,
+        status: "failed",
+        characters: characterResults ?? [],
+        imageUrl: null,
+        errorKind,
       });
       if (aborted) {
         throw withLoopStats(error instanceof AiProviderError && error.kind === "aborted" ? error : abortedError());

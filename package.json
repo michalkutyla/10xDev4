@@ -11,6 +11,7 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "smoke": "node scripts/smoke.mjs",
+    "health-check": "node scripts/health-check.mjs",
     "spike": "node scripts/spike-call.mjs",
     "test": "vitest run"
   },

@@ -172,6 +172,24 @@ npx wrangler deploy
 
 Set `SUPABASE_URL` and `SUPABASE_KEY` as secrets in your Cloudflare dashboard or via `npx wrangler secret put`.
 
+### Automated production deploy
+
+`.github/workflows/deploy.yml` deploys production after every green CI run of a push to `main`, using the exact commit CI verified:
+
+1. build;
+2. apply Supabase migrations with `supabase db push --db-url` (a `--dry-run` is logged first);
+3. record the live Worker version, then `wrangler deploy`;
+4. `npm run health-check` against `PRODUCTION_URL` (read-only: `/` and `/auth/signin` return 200, `/dashboard` redirects to `/auth/signin`);
+5. if the health check fails, `wrangler rollback` to the recorded version, and the run ends red.
+
+It needs a GitHub Environment named `production` with the secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `SUPABASE_DB_URL` (Supabase dashboard → Connect → Session pooler; IPv4, password included and percent-encoded), `SUPABASE_URL`, `SUPABASE_KEY` and the variable `PRODUCTION_URL`.
+
+Migrations must be backward-compatible with the previous release, because rollback reverts only code.
+
+Rollback drill: run the Deploy workflow manually with `rollback-drill` checked. The health check then also requires a missing page (`/__rollback-drill`), fails, and the workflow rolls back to the previous version.
+
+Run the health check yourself with `BASE_URL=<url> npm run health-check`.
+
 ## Smoke test
 
 `scripts/smoke.mjs` is a dependency-free Node script that walks the whole auth flow (sign-up, sign-in, protected page, sign-out) over HTTP. Run it against the dev server or the production preview after dependency upgrades:

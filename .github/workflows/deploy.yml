@@ -1,0 +1,118 @@
+name: Deploy
+
+# Production deploy: migrations, then `wrangler deploy`, then a health check; a failed health
+# check rolls the Worker back to the version that was live before. Runs only for green CI runs
+# of pushes to main (never for PRs), so the `production` Environment secrets stay off PR runs.
+# Accepted risk (context/changes/prod-deploy/plan.md): migrations, destructive ones included, are
+# applied without a human step. Database access is SUPABASE_DB_URL for this one project only.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      rollback-drill:
+        description: Force the health check to fail to exercise the automatic rollback
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
+    environment:
+      name: production
+      url: ${{ vars.PRODUCTION_URL }}
+    permissions:
+      contents: read
+    # Queue deploys instead of cancelling one mid-migration.
+    concurrency:
+      group: production
+      cancel-in-progress: false
+    steps:
+      # Under workflow_run, github.sha is the default branch head, not the commit CI verified.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run build
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+
+      # Migrations run before the deploy so new code never meets an old schema. They must stay
+      # backward-compatible with the previous release: a rollback reverts only the code.
+      - name: Apply database migrations
+        env:
+          # Session pooler URI (IPv4; the direct db.<ref>.supabase.co host is IPv6-only and GitHub
+          # runners have no IPv6). No `supabase link` and no account-wide access token needed.
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          set -euo pipefail
+          echo "::group::Pending migrations (dry run)"
+          npx supabase db push --db-url "$SUPABASE_DB_URL" --dry-run --yes
+          echo "::endgroup::"
+          npx supabase db push --db-url "$SUPABASE_DB_URL" --yes
+
+      - name: Record the live Worker version
+        id: previous
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -uo pipefail
+          if npx wrangler deployments status --json > "$RUNNER_TEMP/deployment.json"; then
+            version_id="$(jq -r '.versions | max_by(.percentage) | .version_id // empty' "$RUNNER_TEMP/deployment.json")"
+          else
+            version_id=""
+          fi
+          if [ -n "$version_id" ]; then
+            echo "Live version before deploy: $version_id"
+          else
+            echo "::warning::No live Worker version found (first deploy?); an automatic rollback will not be possible."
+          fi
+          echo "version-id=$version_id" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: npx wrangler deploy --message "GitHub Actions run $GITHUB_RUN_ID, commit $DEPLOY_SHA"
+
+      - name: Health check
+        id: health
+        env:
+          BASE_URL: ${{ vars.PRODUCTION_URL }}
+          HEALTH_EXTRA_PATH: ${{ inputs.rollback-drill && '/__rollback-drill' || '' }}
+        run: npm run health-check
+
+      - name: Roll back to the previous Worker version
+        if: failure() && steps.health.outcome == 'failure'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PREVIOUS_VERSION_ID: ${{ steps.previous.outputs.version-id }}
+        run: |
+          set -euo pipefail
+          if [ -z "$PREVIOUS_VERSION_ID" ]; then
+            echo "::error::Health check failed and no previous Worker version was recorded; roll back by hand in the Cloudflare dashboard."
+            exit 1
+          fi
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          npx wrangler rollback "$PREVIOUS_VERSION_ID" --message "Health check failed in $run_url" --yes
+          echo "::error::Health check failed; rolled back to Worker version $PREVIOUS_VERSION_ID. Database migrations were not reverted."
+          exit 1

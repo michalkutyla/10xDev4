@@ -1,0 +1,25 @@
+{
+  "name": "@doodlefam/code-reviewer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AI code reviewer for DoodleFam pull requests (Claude Agent SDK).",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "review": "tsx src/review.ts",
+    "ci": "tsx src/ci.ts",
+    "test": "tsx --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.358",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "tsx": "^4.23.16",
+    "typescript": "^6.0.3"
+  }
+}

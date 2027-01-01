@@ -51,6 +51,23 @@ Scripts: @package.json. Setup and Supabase: @README.md.
 
 See @.github/workflows/ci.yml (lint, `astro check`, build; isolation test + smoke against local Supabase; runs on `main`).
 
+`.github/workflows/ai-review.yml` ("AI Code Review") runs the code reviewer on PRs to `main` through the composite action `.github/actions/ai-reviewer/`. It posts one sticky comment (marker `<!-- ai-cr -->`, updated on every push) and one label, `ai-cr:passed` or `ai-cr:failed`.
+
+- Needs the repository secret `CLAUDE_CODE_OAUTH_TOKEN`, which the human creates with `claude setup-token`. Never add `ANTHROPIC_API_KEY` to the workflow: the SDK would prefer it.
+- Re-run: add the label `ai-cr:review` (the action removes it), or run the workflow manually with `pr-number`.
+- Informational, not blocking: the job is red only when the review could not run, not on a `fail` verdict.
+- Fork PRs are skipped (no secrets). Trigger on `pull_request` only, never `pull_request_target`; PR title and body reach scripts only via `env:`.
+
+## Deploy
+
+`.github/workflows/deploy.yml` ("Deploy") deploys production after every green `CI` run of a push to `main` (`workflow_run`), checking out the exact commit CI verified. One job, queued in the `production` concurrency group (never cancelled mid-run): `npm run build` → `supabase db push --db-url` with `--dry-run` (logged), then for real → record the live Worker version (`wrangler deployments status --json`) → `wrangler deploy` → `npm run health-check` against `PRODUCTION_URL` → on a failed health check, `wrangler rollback <recorded version> --yes` and the job ends red.
+
+- Environment `production` secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `SUPABASE_DB_URL` (session pooler URI with the DB password, percent-encoded; IPv4), `SUPABASE_URL`, `SUPABASE_KEY`. Variable: `PRODUCTION_URL`. Secrets reach scripts only via `env:`.
+- `npm run health-check` (`scripts/health-check.mjs`) is read-only: `/` and `/auth/signin` return 200, `/dashboard` redirects to `/auth/signin`. Retries `HEALTH_RETRIES` times (default 5, 5 s apart).
+- **Migrations must be backward-compatible with the previous release, because rollback reverts only code.** Migrations run before the deploy and are never rolled back automatically.
+- Rollback drill: run the workflow manually with `rollback-drill: true`. The health check then also requires `/__rollback-drill` (a missing page), fails, and the job rolls back to the version that was live before.
+- **Accepted-risk exception** to the Production-access boundary below (owner decision 2026-12-29, see `context/changes/prod-deploy/plan.md`, "Accepted risk"): the deploy job holds the production database URL (with password) and applies migrations, destructive ones included, without a human step. The credential is scoped to this one project; no account-wide Supabase token is used (switched to `--db-url` on 2026-12-30). Mitigations: the secrets live only in the `production` Environment, used only by this job on `main`; the dry run is logged before the push; the backward-compatibility rule above. Do not extend this exception to other jobs or tokens.
+
 ## Hard rules
 
 ### Production-access boundary (minimal permissions, human-on-irreversibles)
@@ -67,40 +84,41 @@ This is the MVP posture. As the project matures, the natural evolution is stagin
 
 Skills must not write to `context/archive/`. Archived changes are immutable; if a resolved target path starts with `context/archive/`, abort with: "This change is archived. Open a new change with `/10x-new` instead."
 
+### E2E tests (Playwright)
+
+Write and fix E2E tests with `/10x-e2e` (the one-time setup, `/10x-e2e-setup`, is done; see `context/foundation/test-stack.md`). These rules hold even without the skill:
+
+- **Locators:** `getByRole` / `getByLabel` / `getByText` first; `getByTestId` only when accessibility attributes are ambiguous. Never CSS selectors, XPath, or DOM structure.
+- **Never `page.waitForTimeout()`.** Wait for state: `toBeVisible()`, `waitForURL()`, `waitForResponse()`.
+- **Test independence + cleanup.** Each test runs standalone — its own setup, action, assertion, and cleanup; unique ids (timestamp suffix) so parallel runs and re-runs don't collide.
+- **A red test is a signal, not a chore.** A changed selector → update the locator in a reviewed diff. A changed business behavior → the test caught a bug; never edit the assertion to match it.
+
+### Code reviewer package
+
+`packages/code-reviewer/` is a standalone package (own `package.json`, `tsconfig.json`; excluded from the app's tsconfig) built on the **Claude Agent SDK**, not the AI SDK — where the lesson block below says AI SDK / `ai@7`, the project choice is `@anthropic-ai/claude-agent-sdk`. Its zod schema (`src/review-schema.ts`) is the contract for the CI gate and evals. CI calls `npm run ci` (`src/ci.ts`; env contract in the package README) from `.github/actions/ai-reviewer/action.yml`; the package itself never talks to GitHub.
+
 <!-- BEGIN @przeprogramowani/10x-cli -->
 
-## 10xDevs AI Toolkit - Module 3, Lesson 4 (E2E Tests)
+## 10xDevs AI Toolkit - Module 5, Lesson 2 (Team Agent with SDKs)
 
-**For E2E tests, use the two M3L4 skills in this order:**
+Build a minimal code-review agent: diff in, structured JSON verdict out. The schema and system prompt are the contract everything later (CI gate, evals) depends on.
 
-1. **`/10x-e2e-setup`** — one-time setup: Playwright config (`webServer`,
-   auth `setup` project, `storageState`), a green seed test, and `context/foundation/test-stack.md`.
-2. **`/10x-e2e`** — the per-risk loop: risk → explore the running app with
-   `playwright-cli` → generate → review against the five anti-patterns →
-   re-prompt by name → verify with a deliberate break.
+```
+review schema + system prompt -> review.ts (ready-made agent SDK or AI SDK ToolLoopAgent) -> git diff | npx tsx review.ts
+```
 
-The skills' `references/` carry the full rules, anti-patterns, seed pattern, and
-prompt-template.
+### Task Router - Where to start
 
-A few hard rules that hold even before you invoke the skill:
+| Skill / prompt / template | Use it when |
+| --- | --- |
+| `m5l2-review-schema.ts.template` (config templates) | Starting the reviewer. Copy it into your reviewer package: six scored criteria (1-10), verdict and summary as a zod schema plus the system prompt. |
+| `m5l2-agent` (prompts) | Setting up the AI SDK entry point and then planning a modular `ToolLoopAgent` reviewer with `/10x-plan`. |
+| `/10x-plan` -> `/10x-implement` | Turning the single-file reviewer into reusable modules. |
 
-- **Locators:** `getByRole` / `getByLabel` / `getByText` first; `getByTestId`
-  only when accessibility attributes are ambiguous. Never CSS selectors, XPath,
-  or DOM structure.
-- **Never `page.waitForTimeout()`.** Wait for state: `toBeVisible()`,
-  `waitForURL()`, `waitForResponse()`.
-- **Test independence + cleanup.** Each test runs standalone — its own setup,
-  action, assertion, and cleanup; unique ids (timestamp suffix) so parallel runs
-  and re-runs don't collide.
+### Hard rules
 
-Two boundaries to keep straight:
-
-- **DOM (snapshot) is the default.** Vision (`--caps=vision`) is a supplement for
-  visual-only risks (layout, z-index, animation); for pixel regression prefer
-  deterministic tools (`toHaveScreenshot`, Argos, Lost Pixel). VLM model
-  selection/cost is a debugging topic (Lesson 5), not testing.
-- **A red test is a signal, not a chore.** A changed selector → update the
-  locator in a reviewed diff. A changed business behavior → the test caught a
-  bug; never edit the assertion to match it. Fixing failing tests is Lesson 5.
+- **The schema is the contract.** Change criteria, verdict values or field names in the schema first, then in prompts, gates and evals.
+- **Pin major versions.** The lesson code targets AI SDK 7 (`ai@7`, `@openrouter/ai-sdk-provider@3`) and Node 22+.
+- **Track cost per run.** Log usage from every review and set a hard budget cap before the agent runs unattended.
 
 <!-- END @przeprogramowani/10x-cli -->

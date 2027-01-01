@@ -73,7 +73,7 @@ The team shipped the generate+judge loop as one synchronous request. Locally eve
 
 - **Preview deploys**: not configured. `wrangler versions upload` creates non-production versions with preview URLs; add branch/PR previews later. Preview URLs are public unless protected with Cloudflare Access.
 - **Secrets**: `wrangler secret put SUPABASE_URL` / `SUPABASE_KEY` (Workers Secrets) for production; `.dev.vars` locally (gitignored); GitHub Secrets for the CI build. Rotate by re-running `wrangler secret put`.
-- **Rollback**: `wrangler rollback` / `wrangler versions` (existence unconfirmed in fetched docs; verify with `wrangler rollback --help` before relying on it). Time-to-revert is seconds; database migrations are not reverted and need manual handling.
+- **Rollback**: confirmed with wrangler 4.131 (2026-12-29): `npx wrangler deployments status --json` gives the live version (`versions[].version_id`), and `npx wrangler rollback <version-id> --message "<reason>" --yes` rolls back non-interactively. The Deploy workflow (`.github/workflows/deploy.yml`) records the live version before `wrangler deploy` and rolls back to it when `npm run health-check` fails. Time-to-revert is seconds; database migrations are not reverted, so they must be backward-compatible with the previous release.
 - **Approval**: production deploy, secret rotation, and project deletion are human-approved. The agent may run local build, `astro check`, and `wrangler versions upload` unattended. Use an API token scoped to this one Worker (no DNS, no billing).
 - **Logs**: `wrangler tail --format json` for live logs; `observability.enabled` is already true in `wrangler.jsonc`. Cloudflare Observability MCP is an option later.
 
@@ -85,7 +85,7 @@ The team shipped the generate+judge loop as one synchronous request. Locally eve
 | Closed tab cancels generation but API cost continues | Pre-mortem | H | M | Enforce retry cap server-side, persist job state in Supabase, stream progress bytes |
 | Memory limit hit with multiple image buffers | Devil's advocate | M | M | Verify limit; stream/resize images, keep at most one generated image in memory |
 | Retry budget bypass via refresh | Pre-mortem | M | H | Store attempt counter in DB per scene |
-| Rollback command unconfirmed; DB migrations not reverted | Devil's advocate | M | M | Run `wrangler rollback --help` before launch; write backward-compatible migrations |
+| DB migrations not reverted by a code rollback | Devil's advocate | M | M | `wrangler rollback <version-id> --yes` confirmed and automated in the Deploy workflow; write backward-compatible migrations |
 | Edge-to-Supabase latency | Devil's advocate | M | L | Choose Supabase region near users; consider Smart Placement |
 | Pages vs Workers mismatch in docs/tech-stack | Unknown unknowns | H | L | Update `tech-stack.md`; use `wrangler deploy` only |
 | Starter Worker name and `Astro.locals.runtime` leftovers | Unknown unknowns | M | L | Rename in `wrangler.jsonc`; grep for `locals.runtime` |
@@ -105,5 +105,5 @@ The team shipped the generate+judge loop as one synchronous request. Locally eve
 
 The following were not evaluated in this research:
 - Docker image configuration
-- CI/CD pipeline setup
+- CI/CD pipeline setup (since done: `.github/workflows/deploy.yml`, see the "Deploy" section of `CLAUDE.md`)
 - Production-scale architecture (multi-region, HA, DR)

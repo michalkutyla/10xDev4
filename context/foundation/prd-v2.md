@@ -54,6 +54,7 @@ Otwieram generator, wybieram dwie postacie, opisuję scenę i dostaję obraz z o
 - Istniejące postacie i sceny dalej widoczne po wdrożeniu v2.
 - Izolacja danych między kontami zachowana.
 - Użytkownik dostaje wyłącznie obrazy zaakceptowane przez sędziego; limit prób na scenę i dzienny limit bez zmian — także dla scen z kilkoma postaciami.
+  - _Zmiana 2026-12-28 (S-08, decyzja 2026-12-27, `context/changes/failed-characters-message/plan.md`):_ użytkownik widzi obraz każdej ocenionej próby z werdyktem sędziego i może sam zapisać dowolną odrzuconą próbę w galerii; taka scena zawsze ma etykietę „Not verified” i nazwy postaci, które nie przeszły. Niezweryfikowane sceny trafiają do galerii wyłącznie wtedy, gdy użytkownik je zapisze — po wyczerpaniu limitu nic nie zapisuje się automatycznie (doprecyzowanie z 2026-12-28, faza 5). Niezapisane obrazy prób są usuwane po 24 h. Domyślnym wynikiem pozostaje scena zweryfikowana; limity prób bez zmian.
 
 ## User Stories
 
@@ -121,6 +122,8 @@ Do użytkownika trafia tylko obraz, na którym wygląd każdej z wybranych posta
 Dziś reguła obejmuje jedną postać: system generuje obraz z jej referencją, sędzia ocenia zgodność wyglądu, a przy odrzuceniu próba się powtarza do limitu. Ta zmiana modyfikuje regułę tak, że obejmuje od 1 do 5 postaci wybranych do sceny.
 
 Wejście to wybrane postacie (każda z własnym obrazem referencyjnym) i opis sceny. Wynik to jeden zaakceptowany obraz albo — po wyczerpaniu limitu — komunikat wskazujący, które postacie nie przeszły weryfikacji. Użytkownik spotyka regułę w generatorze scen, a jej skutek w galerii.
+
+> _Zmiana 2026-12-28 (S-08, faza 5):_ po wyczerpaniu limitu wynikiem jest komunikat (bez automatycznego zapisu) oraz lista wszystkich prób z obrazami i werdyktem; użytkownik może zapisać wybraną odrzuconą próbę jako scenę oznaczoną „Not verified” (z postaciami, które nie przeszły). Niezweryfikowane sceny trafiają do galerii tylko wtedy, gdy użytkownik je zapisze. Zob. Guardrails.
 
 ## Access Control Changes
 
