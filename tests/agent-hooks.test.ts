@@ -22,6 +22,7 @@ const HOOKS_DIR = path.resolve(import.meta.dirname, "../.claude/hooks");
 const SETTINGS = path.resolve(import.meta.dirname, "../.claude/settings.json");
 const LINT = ".claude/hooks/lint-edited-file.sh";
 const STOP = ".claude/hooks/end-of-turn.sh";
+const PUSH = ".claude/hooks/block-push-to-main.mjs";
 
 // Fake `npx --no-install <tool>`: eslint flags files containing LINT_ERROR, vitest fails on a test file containing
 // TEST_FAIL (honouring --exclude), astro check fails (with ANSI colours, like the real one) on TYPE_ERROR under src/.
@@ -89,7 +90,7 @@ function newRepo(dir: string) {
   write(path.join(dir, "src/ok.ts"), "export const ok = 1;\n");
   write(path.join(dir, "tests/unit.test.ts"), "// passing test\n");
   write(path.join(dir, "README.md"), "# fixture\n");
-  for (const script of ["lint-edited-file.sh", "end-of-turn.sh"]) {
+  for (const script of ["lint-edited-file.sh", "end-of-turn.sh", "block-push-to-main.mjs"]) {
     const target = path.join(dir, ".claude/hooks", script);
     mkdirSync(path.dirname(target), { recursive: true });
     copyFileSync(path.join(HOOKS_DIR, script), target);
@@ -113,6 +114,18 @@ function edit(file: string, extra: Record<string, unknown> = {}) {
 
 function stop(extra: Record<string, unknown> = {}) {
   return { hook_event_name: "Stop", cwd: repo, stop_hook_active: false, ...extra };
+}
+
+function bash(command: string, extra: Record<string, unknown> = {}) {
+  return { hook_event_name: "PreToolUse", tool_name: "Bash", cwd: repo, tool_input: { command }, ...extra };
+}
+
+function pushDecision(command: string) {
+  const r = run(PUSH, bash(command));
+  expect(r.code).toBe(0);
+  if (!r.stdout) return "pass";
+  return (JSON.parse(r.stdout) as { hookSpecificOutput: { permissionDecision: string } }).hookSpecificOutput
+    .permissionDecision;
 }
 
 function stubCalls() {
@@ -286,6 +299,45 @@ describe("end-of-turn.sh (Stop)", () => {
   });
 });
 
+describe("block-push-to-main.mjs (PreToolUse Bash)", () => {
+  it.each([
+    "git push origin main",
+    "git push -u origin main",
+    "git push origin HEAD:main",
+    "git push origin +feat:refs/heads/main",
+    "git push origin :main",
+    "git push --all origin",
+    "git add -A && git push origin main",
+  ])("denies `%s`", (command) => {
+    git(repo, "switch", "-q", "-c", "feat");
+    expect(pushDecision(command)).toBe("deny");
+  });
+
+  it.each(["git push", "git push origin", "git push origin HEAD"])("denies `%s` while on main", (command) => {
+    expect(pushDecision(command)).toBe("deny");
+  });
+
+  it("denies a bare push from a branch whose push target is main", () => {
+    git(repo, "remote", "add", "origin", repo);
+    git(repo, "fetch", "-q", "origin");
+    git(repo, "switch", "-q", "-c", "tracks-main", "--track", "origin/main");
+    git(repo, "config", "push.default", "upstream");
+    expect(pushDecision("git push")).toBe("deny");
+  });
+
+  it.each([
+    "git push",
+    "git push -u origin feat",
+    "git push origin HEAD",
+    "git push origin maintenance",
+    "git status",
+    "echo main",
+  ])("lets `%s` through from a feature branch", (command) => {
+    git(repo, "switch", "-q", "-c", "feat");
+    expect(pushDecision(command)).toBe("pass");
+  });
+});
+
 describe("checkout resolution", () => {
   it("ignores a broken checkout named by CLAUDE_PROJECT_DIR", () => {
     const other = path.join(base, "other");
@@ -315,7 +367,7 @@ describe("checkout resolution", () => {
     const commands = Object.values(settings.hooks).flatMap((groups) =>
       groups.flatMap((group) => group.hooks.map((hook) => hook.command)),
     );
-    expect(commands).toHaveLength(2);
+    expect(commands).toHaveLength(3);
     for (const command of commands) {
       const r = spawnSync("sh", ["-c", command], {
         cwd: wt,
